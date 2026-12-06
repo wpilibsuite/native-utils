@@ -40,7 +40,7 @@ public class WPINativeUtilsExtension {
                                                                                                    // windows sdk
                                                                                                    // headers
         public final List<String> windowsCCompilerArgs = List.of("/FS", "/Zc:inline", "/D_CRT_SECURE_NO_WARNINGS");
-        public final List<String> windowsReleaseCompilerArgs = List.of("/O2", "/MD");
+        public final List<String> windowsReleaseCompilerArgs = List.of("/O2", "/MD", "/DNDEBUG");
         public final List<String> windowsDebugCompilerArgs = List.of("/Od", "/MDd");
         public final List<String> windowsLinkerArgs = List.of("/DEBUG:FULL", "/PDBALTPATH:%_PDB%",
                 "/DEPENDENTLOADFLAG:0x1100");
@@ -62,7 +62,7 @@ public class WPINativeUtilsExtension {
                 "-Wno-unused-parameter", "-fPIC", "-pthread");
         public final List<String> linuxCrossLinkerArgs = List.of("-rdynamic", "-pthread", "-ldl", "-latomic",
                 "-Wl,-rpath,'$ORIGIN'");
-        public final List<String> linuxCrossReleaseCompilerArgs = List.of("-O2");
+        public final List<String> linuxCrossReleaseCompilerArgs = List.of("-O2", "-DNDEBUG");
         public final List<String> linuxCrossDebugCompilerArgs = List.of("-Og");
 
         public final List<String> linuxCompilerArgs = List.of("-std=c++23", "-Wformat=2", "-pedantic", "-Wno-psabi",
@@ -71,7 +71,7 @@ public class WPINativeUtilsExtension {
                 "-Wno-unused-parameter", "-fPIC", "-pthread", "-Wno-array-bounds");
         public final List<String> linuxLinkerArgs = List.of("-rdynamic", "-pthread", "-ldl", "-latomic",
                 "-Wl,-rpath,'$ORIGIN'");
-        public final List<String> linuxReleaseCompilerArgs = List.of("-O2");
+        public final List<String> linuxReleaseCompilerArgs = List.of("-O2", "-DNDEBUG");
         public final List<String> linuxDebugCompilerArgs = List.of("-O0");
 
         public final String macMinimumVersionArg = "-mmacosx-version-min=15";
@@ -85,7 +85,7 @@ public class WPINativeUtilsExtension {
         public final List<String> macObjcppCompilerArgs = List.of("-std=c++23", "-stdlib=libc++", "-fobjc-weak",
                 "-fobjc-arc", "-fPIC");
         public final List<String> macObjcCompilerArgs = List.of("-fobjc-weak", "-fobjc-arc", "-fPIC");
-        public final List<String> macReleaseCompilerArgs = List.of("-O2");
+        public final List<String> macReleaseCompilerArgs = List.of("-O2", "-DNDEBUG");
         public final List<String> macDebugCompilerArgs = List.of("-O0");
         public final List<String> macLinkerArgs = List.of("-framework", "CoreFoundation", "-framework", "AVFoundation",
                 "-framework", "Foundation", "-framework", "CoreMedia", "-framework", "CoreVideo",
