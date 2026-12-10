@@ -254,6 +254,8 @@ public class WPINativeUtilsExtension {
         public abstract Property<String> getMrcLibVersion();
 
         public abstract Property<String> getOpencvVersion();
+
+        public abstract Property<String> getLibSdlGpuVersion();
     }
 
     private void addPlatformReleaseSymbolGeneration(String platform) {
@@ -455,6 +457,19 @@ public class WPINativeUtilsExtension {
         registerStaticOnlyStandardDependency(configs, "catch2", "org.wpilib.thirdparty.catch2",
                 "catch2-cpp",
                 wpiVersion);
+
+        configs.register("libsdlgpu_shared", WPISharedMavenDependency.class, c -> {
+            c.getGroupId().set("org.wpilib.thirdparty");
+            c.getArtifactId().set("libsdl-gpu");
+            c.getHeaderClassifier().set("headers");
+            c.getSourceClassifier().set("sources");
+            c.getExt().set("zip");
+            c.getVersion().set(dependencyVersions.getLibSdlGpuVersion());
+            c.getSharedClassifierSuffix().set("shared");
+            c.getExtraSharedExcludes().add("**/libusb*");
+            c.getTargetPlatforms().addAll(List.of(platforms.linuxx64, platforms.linuxarm64,
+                    platforms.osxuniversal, platforms.windowsx64, platforms.windowsarm64));
+        });
 
         configs.register("mrclib_shared", WPISharedMavenDependency.class, c -> {
             c.getGroupId().set("org.wpilib.mrclib");
