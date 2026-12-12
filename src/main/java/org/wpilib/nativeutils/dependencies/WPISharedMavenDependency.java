@@ -53,14 +53,15 @@ public abstract class WPISharedMavenDependency extends WPIMavenDependency {
             sharedExcludes.addAll(extraExcludes);
         }
 
-        FileCollection linkFiles = getArtifactFiles(platformName, buildTypeName, SHARED_MATCHERS, sharedExcludes, ArtifactType.LINK, loaderDependencySet);
+        String classifier = platformName + getSharedClassifierSuffix().getOrElse("");
+        FileCollection linkFiles = getArtifactFiles(classifier, buildTypeName, SHARED_MATCHERS, sharedExcludes, ArtifactType.LINK, loaderDependencySet);
 
         FileCollection runtimeFiles;
         Set<String> skipAtRuntimePlatforms = getSkipAtRuntimePlatforms().getOrNull();
         if (skipAtRuntimePlatforms != null && skipAtRuntimePlatforms.contains(platformName)) {
             runtimeFiles = getProject().files();
         } else {
-            runtimeFiles = getArtifactFiles(platformName, buildTypeName, RUNTIME_MATCHERS, RUNTIME_EXCLUDES, ArtifactType.RUNTIME, loaderDependencySet);
+            runtimeFiles = getArtifactFiles(classifier, buildTypeName, RUNTIME_MATCHERS, RUNTIME_EXCLUDES, ArtifactType.RUNTIME, loaderDependencySet);
         }
 
         resolvedDep = Optional.of(new ResolvedNativeDependency(headers, sources, linkFiles, runtimeFiles));
@@ -70,6 +71,9 @@ public abstract class WPISharedMavenDependency extends WPIMavenDependency {
     }
 
     public abstract SetProperty<String> getSkipAtRuntimePlatforms();
+
+    /** Optional classifier suffix between the platform and build type, e.g. "shared". */
+    public abstract Property<String> getSharedClassifierSuffix();
 
     public abstract Property<Boolean> getNoDebugSplit();
 }
