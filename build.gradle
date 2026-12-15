@@ -13,7 +13,7 @@ java {
 
 allprojects {
     group = "org.wpilib"
-    version = "2027.16.2"
+    version = "2027.16.3"
 
     if (project.hasProperty('publishVersion')) {
         version = project.publishVersion
@@ -31,7 +31,7 @@ dependencies {
     api project(':ToolchainPlugin')
     implementation("org.eclipse.jgit:org.eclipse.jgit:7.4.0.202509020913-r")
     implementation 'com.google.code.gson:gson:2.8.6'
-    api 'org.wpilib:gradle-cpp-vscode:2027.0.0'
+    api 'org.wpilib:gradle-cpp-vscode:2027.1.0'
 
     testImplementation('org.spockframework:spock-core:2.4-M6-groovy-4.0') {
         exclude group: 'org.codehaus.groovy'
