@@ -13,7 +13,7 @@ java {
 
 allprojects {
     group = "org.wpilib"
-    version = "2027.16.3"
+    version = "2027.16.4"
 
     if (project.hasProperty('publishVersion')) {
         version = project.publishVersion
