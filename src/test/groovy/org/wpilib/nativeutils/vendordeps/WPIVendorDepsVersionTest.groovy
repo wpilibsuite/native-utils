@@ -26,11 +26,11 @@ class WPIVendorDepsVersionTest extends Specification {
 }"""
     }
 
-    def "matching versions pass and nonbreaking differences are ignored"() {
+    def "matching versions pass regardless of nonbreaking changes or prerelease qualifiers"() {
         given:
         def ext = extension()
-        ext.wpilibVersion.set('2027.1-1.0')
-        writeVendordep('"wpilibVersion": "2027.1-1.9"')
+        ext.wpilibVersion.set(configuredVersion)
+        writeVendordep("\"wpilibVersion\": \"${vendorVersion}\"")
 
         when:
         ext.loadFrom(tempDir)
@@ -38,6 +38,12 @@ class WPIVendorDepsVersionTest extends Specification {
 
         then:
         noExceptionThrown()
+
+        where:
+        configuredVersion | vendorVersion
+        '2027.1-1.0'      | '2027.1-1.9'
+        '2027.1-1.0-beta' | '2027.1-1'
+        '2027.1-1.1-rc'   | '2027.1-1.0-beta'
     }
 
     def "breaking version differences fail"() {
