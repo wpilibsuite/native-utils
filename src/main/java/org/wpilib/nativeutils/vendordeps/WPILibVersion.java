@@ -7,11 +7,12 @@ import java.util.regex.Pattern;
 /**
  * Parsed subset of a WPILib version string.
  *
- * <p>Format: {@code <year>.<imageBreaking>-<WPILibBreaking>[.<WPILibNonBreaking>]}.
- * Only the first three parts are a part of compatibility checks. WPILibNonBreaking is ignored.
+ * <p>Versions follow {@code <year>.<imageBreaking>-<WPILibBreaking>[.<WPILibNonBreaking>][-<qualifier>]}.
+ * Compatibility checks ignore the nonbreaking number and the optional alpha, beta, or rc qualifier.
  */
 final class WPILibVersion {
-    private static final Pattern PATTERN = Pattern.compile("^(\\d+)\\.(\\d+)-(\\d+)(?:\\.(\\d+))?$");
+    private static final Pattern PATTERN = Pattern.compile(
+            "^(\\d+)\\.(\\d+)-(\\d+)(?:\\.\\d+)?(?:-alpha|-beta|-rc)?$");
 
     private final int year;
     private final int imageBreaking;
