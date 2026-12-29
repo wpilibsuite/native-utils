@@ -1,0 +1,17 @@
+package org.wpilib.toolchain;
+
+import org.gradle.internal.os.OperatingSystem;
+
+import java.io.File;
+
+public abstract class AbstractToolchainInstaller {
+
+    public abstract void install();
+    public abstract boolean targets(OperatingSystem os);
+    public abstract File sysrootLocation();
+
+    public boolean installable() {
+        return targets(OperatingSystem.current());
+    }
+
+}

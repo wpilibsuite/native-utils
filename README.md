@@ -6,6 +6,14 @@
 
 ```
 nativeUtils {
+  // Linux desktop builds use gcc-14/g++-14 by default to match the WPILib
+  // package build environment. Set false to use Gradle's normal toolchain
+  // selection instead.
+  requireVersionedLinuxGcc = true
+  // Or keep the override enabled and point it at another compatible GCC pair.
+  linuxCCompilerExecutable = "gcc-14"
+  linuxCppCompilerExecutable = "g++-14"
+
   platformConfigs {
     linuxathena {
       // The platform path for archives. Must be set
@@ -66,6 +74,16 @@ nativeUtils {
       staticPlatforms << ""
     }
   }
+  // Add a dependency using files that are already on disk. The map keys are
+  // native platform names, and the values are paths to link/runtime files.
+  // Platforms omitted from either map use this dependency as header-only.
+  nativeDependencyContainer {
+    create("localLibrary", org.wpilib.nativeutils.dependencies.WPIOnDiskDependency) {
+      headers = project.layout.projectDirectory.dir("path/to/include")
+      buildDependencies.put("linuxx64", ["path/to/liblocal.a"])
+      runtimeDependencies.put("linuxx64", ["path/to/liblocal.so"])
+    }
+  }
   // Add
   combinedDependencyConfigs {
     combinedName {
@@ -119,22 +137,23 @@ nativeUtils.addWpiNativeUtils()
 // wpilib and driver. They still need to manually be added to individual
 // components. These just add to the back end
 nativeUtils.wpi.configureDependencies {
-  // Thse are the 6 separate versions used for wpi
+  // These are the 3 separate versions used for wpi
   // deps. They should be kept in sync.
   wpiVersion = ""
-  niLibVersion = ""
+  mrcLibVersion = ""
   opencvVersion = ""
-  googleTestVersion = ""
 }
 
-// The 6 below get the string representation of the main platforms
+// The 8 below get the string representation of the main platforms
 // For use comparing to binary.targetPlatform.name
-nativeUtils.wpi.platforms.roborio
-nativeUtils.wpi.platforms.linuxarm32
 nativeUtils.wpi.platforms.linuxarm64
+nativeUtils.wpi.platforms.systemcore
 nativeUtils.wpi.platforms.windowsx64
 nativeUtils.wpi.platforms.osxuniversal
 nativeUtils.wpi.platforms.linuxx64
+// `fakeplatform` (enabled using -Pusefakeplatform) forces gradle to
+// use platform-specific subdirectories when -Ponly* is specified
+nativeUtils.wpi.platforms.fakeplatform
 
 // An immutable list of all wpi platforms
 nativeUtils.wpi.platforms.allPlatforms
@@ -161,11 +180,14 @@ toolchainsPlugin {
   registerPlatforms = true
   registerReleaseBuildType = true
   registerDebugBuildType = true
+  requireVersionedLinuxGcc = true
+  linuxCCompilerExecutable = "gcc-14"
+  linuxCppCompilerExecutable = "g++-14"
 
-  // Add the roborio compiler
-  withCrossRoboRIO()
+  // Add the systemcore compiler
+  withCrossSystemcore()
   // Add the raspbian compiler
-  withCrossLinuxArm32()
+  withCrossLinuxArm64()
   // The above 2 are included with nativeUtils.addWpiNativeUtils()
 
   crossCompilers {
@@ -181,7 +203,7 @@ toolchainsPlugin {
 
 ## Adding a non standard cross compiler
 
-Use the following to add a custom cross compiler, with the same args as the rio and raspbian
+Use the following to add a custom cross compiler, with the same args as the Systemcore and raspbian
 
 ```
 nativeUtils.addWpiNativeUtils() // Must be called before using nativeUtils.wpi.defaultArguments
@@ -206,3 +228,18 @@ nativeUtils.platformConfigs {
     }
 }
 ```
+
+# Using custom builds
+
+To use a custom build of native-utils in a robot project, the build must be published, and a GradleRIO build that uses the new version must be published.
+
+1. Update the version in `build.gradle` so that native-utils won't overwrite an existing version.
+```
+allprojects {
+    group = "org.wpilib"
+    version = "2024.3.1"
+}
+```
+2. Execute `.\gradlew publishToMavenLocal`
+3. Update native-utils version in GradleRIO ``build.gradle``: ``api 'org.wpilib:native-utils:2024.3.1'``
+4. Follow the directions in the ![GradleRIO readme](https://github.com/wpilibsuite/GradleRIO/#using-gradlerio-custom-builds) for publishing a local build and using in a robot program

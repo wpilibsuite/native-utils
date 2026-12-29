@@ -1,0 +1,536 @@
+package org.wpilib.nativeutils;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import javax.inject.Inject;
+
+import org.gradle.api.Action;
+import org.gradle.api.ExtensiblePolymorphicDomainObjectContainer;
+import org.gradle.api.Project;
+import org.gradle.api.model.ObjectFactory;
+import org.gradle.api.provider.ListProperty;
+import org.gradle.api.provider.Property;
+
+import org.wpilib.nativeutils.platforms.PlatformConfig;
+import org.wpilib.nativeutils.vendordeps.WPIVendorDepsExtension;
+import org.wpilib.nativeutils.vendordeps.WPIVendorDepsPlugin;
+import org.wpilib.toolchain.NativePlatforms;
+import org.wpilib.nativeutils.dependencies.AllPlatformsCombinedNativeDependency;
+import org.wpilib.nativeutils.dependencies.NativeDependency;
+import org.wpilib.nativeutils.dependencies.WPISharedMavenDependency;
+import org.wpilib.nativeutils.dependencies.WPIStaticMavenDependency;
+
+public class WPINativeUtilsExtension {
+    private NativeUtilsExtension nativeExt;
+
+    private final NativePlatforms nativePlatforms = new NativePlatforms();
+
+    public NativePlatforms getNativePlatforms() {
+        return nativePlatforms;
+    }
+
+    public static class DefaultArguments {
+
+        public final List<String> windowsCompilerArgs = List.of("/EHsc", "/FS", "/Zc:inline", "/wd4244", "/wd4267",
+                "/wd4146", "/wd4996", "/Zc:throwingNew", "/D_CRT_SECURE_NO_WARNINGS", "/std:c++23",
+                "/permissive-",
+                "/utf-8", "/bigobj", "/Zc:__cplusplus", "/Zc:preprocessor", "/wd5105", "/wd4324"); // 5105 is thrown by
+                                                                                                   // windows sdk
+                                                                                                   // headers
+        public final List<String> windowsCCompilerArgs = List.of("/FS", "/Zc:inline", "/D_CRT_SECURE_NO_WARNINGS");
+        public final List<String> windowsReleaseCompilerArgs = List.of("/O2", "/MD", "/DNDEBUG");
+        public final List<String> windowsDebugCompilerArgs = List.of("/Od", "/MDd");
+        public final List<String> windowsLinkerArgs = List.of("/DEBUG:FULL", "/PDBALTPATH:%_PDB%",
+                "/DEPENDENTLOADFLAG:0x1100");
+        public final List<String> windowsReleaseLinkerArgs = List.of("/OPT:REF", "/OPT:ICF");
+
+        public final String windowsSymbolArg = "/Zi";
+
+        public final List<String> windowsWarningArgs = List.of("/W3");
+        public final List<String> windowsWarningsAsErrorsArgs = List.of("/WX");
+
+        public final List<String> unixWarningArgs = List.of("-Wall", "-Wextra");
+        public final List<String> unixWarningsAsErrorsArgs = List.of("-Werror");
+
+        public final String unixSymbolArg = "-g";
+
+        public final List<String> linuxCrossCompilerArgs = List.of("-std=c++23", "-Wformat=2", "-pedantic",
+                "-Wno-psabi", "-Wno-unused-parameter", "-fPIC", "-pthread");
+        public final List<String> linuxCrossCCompilerArgs = List.of("-Wformat=2", "-pedantic", "-Wno-psabi",
+                "-Wno-unused-parameter", "-fPIC", "-pthread");
+        public final List<String> linuxCrossLinkerArgs = List.of("-rdynamic", "-pthread", "-ldl", "-latomic",
+                "-Wl,-rpath,'$ORIGIN'");
+        public final List<String> linuxCrossReleaseCompilerArgs = List.of("-O2", "-DNDEBUG");
+        public final List<String> linuxCrossDebugCompilerArgs = List.of("-Og");
+
+        public final List<String> linuxCompilerArgs = List.of("-std=c++23", "-Wformat=2", "-pedantic", "-Wno-psabi",
+                "-Wno-unused-parameter", "-fPIC", "-pthread", "-Wno-array-bounds");
+        public final List<String> linuxCCompilerArgs = List.of("-Wformat=2", "-pedantic", "-Wno-psabi",
+                "-Wno-unused-parameter", "-fPIC", "-pthread", "-Wno-array-bounds");
+        public final List<String> linuxLinkerArgs = List.of("-rdynamic", "-pthread", "-ldl", "-latomic",
+                "-Wl,-rpath,'$ORIGIN'");
+        public final List<String> linuxReleaseCompilerArgs = List.of("-O2", "-DNDEBUG");
+        public final List<String> linuxDebugCompilerArgs = List.of("-O0");
+
+        public final String macMinimumVersionArg = "-mmacosx-version-min=15";
+
+        public final List<String> macCompilerArgs = List.of("-std=c++23", "-pedantic", "-fPIC", "-Wno-unused-parameter",
+                "-Wno-missing-field-initializers", "-Wno-unused-private-field", "-Wno-unused-const-variable",
+                "-Wno-error=c11-extensions", "-pthread");
+        public final List<String> macCCompilerArgs = List.of("-pedantic", "-fPIC", "-Wno-unused-parameter",
+                "-Wno-missing-field-initializers", "-Wno-unused-private-field", "-Wno-fixed-enum-extension",
+                "-Wno-c23-extensions", "-Wno-unknown-warning-option");
+        public final List<String> macObjcppCompilerArgs = List.of("-std=c++23", "-stdlib=libc++", "-fobjc-weak",
+                "-fobjc-arc", "-fPIC");
+        public final List<String> macObjcCompilerArgs = List.of("-fobjc-weak", "-fobjc-arc", "-fPIC");
+        public final List<String> macReleaseCompilerArgs = List.of("-O2", "-DNDEBUG");
+        public final List<String> macDebugCompilerArgs = List.of("-O0");
+        public final List<String> macLinkerArgs = List.of("-framework", "CoreFoundation", "-framework", "AVFoundation",
+                "-framework", "Foundation", "-framework", "CoreMedia", "-framework", "CoreVideo",
+                "-headerpad_max_install_names", "-Wl,-rpath,'@loader_path'");
+    }
+
+    public static class Platforms {
+        public final String systemcore = "linuxsystemcore";
+        public final String linuxarm64 = "linuxarm64";
+        public final String windowsx64 = "windowsx86-64";
+        public final String windowsx86 = "windowsx86";
+        public final String windowsarm64 = "windowsarm64";
+        public final String osxuniversal = "osxuniversal";
+        public final String fakeplatform = "fakeplatform";
+        public final String linuxx64 = "linuxx86-64";
+        public final List<String> allPlatforms = List.of(systemcore, linuxarm64, windowsx64,
+                windowsx86, windowsarm64, osxuniversal, linuxx64, fakeplatform);
+        public final List<String> desktopPlatforms = List.of(windowsx64, windowsx86, windowsarm64, osxuniversal,
+                linuxx64);
+    }
+
+    public final Platforms platforms;
+
+    public final DefaultArguments defaultArguments;
+
+    private final Map<String, PlatformConfig> windowsPlatforms = new HashMap<>();
+    private final Map<String, PlatformConfig> unixPlatforms = new HashMap<>();
+
+    public void addLinuxCrossArgs(PlatformConfig platform) {
+        platform.getCppCompiler().getArgs().addAll(defaultArguments.linuxCrossCompilerArgs);
+        platform.getcCompiler().getArgs().addAll(defaultArguments.linuxCrossCCompilerArgs);
+        platform.getLinker().getArgs().addAll(defaultArguments.linuxCrossLinkerArgs);
+        platform.getCppCompiler().getDebugArgs().addAll(defaultArguments.linuxCrossDebugCompilerArgs);
+        platform.getCppCompiler().getReleaseArgs().addAll(defaultArguments.linuxCrossReleaseCompilerArgs);
+        platform.getcCompiler().getDebugArgs().addAll(defaultArguments.linuxCrossDebugCompilerArgs);
+        platform.getcCompiler().getReleaseArgs().addAll(defaultArguments.linuxCrossReleaseCompilerArgs);
+        platform.getCppCompiler().getDebugArgs().add(defaultArguments.unixSymbolArg);
+        platform.getcCompiler().getDebugArgs().add(defaultArguments.unixSymbolArg);
+    }
+
+    public void addWindowsArgs(PlatformConfig platform) {
+        platform.getCppCompiler().getArgs().addAll(defaultArguments.windowsCompilerArgs);
+        platform.getcCompiler().getArgs().addAll(defaultArguments.windowsCCompilerArgs);
+        platform.getLinker().getArgs().addAll(defaultArguments.windowsLinkerArgs);
+        platform.getLinker().getReleaseArgs().addAll(defaultArguments.windowsReleaseLinkerArgs);
+        platform.getCppCompiler().getDebugArgs().addAll(defaultArguments.windowsDebugCompilerArgs);
+        platform.getCppCompiler().getReleaseArgs().addAll(defaultArguments.windowsReleaseCompilerArgs);
+        platform.getcCompiler().getDebugArgs().addAll(defaultArguments.windowsDebugCompilerArgs);
+        platform.getcCompiler().getReleaseArgs().addAll(defaultArguments.windowsReleaseCompilerArgs);
+        platform.getCppCompiler().getDebugArgs().add(defaultArguments.windowsSymbolArg);
+        platform.getcCompiler().getDebugArgs().add(defaultArguments.windowsSymbolArg);
+    }
+
+    public void addLinuxArgs(PlatformConfig platform) {
+        platform.getCppCompiler().getArgs().addAll(defaultArguments.linuxCompilerArgs);
+        platform.getcCompiler().getArgs().addAll(defaultArguments.linuxCCompilerArgs);
+        platform.getLinker().getArgs().addAll(defaultArguments.linuxLinkerArgs);
+        platform.getCppCompiler().getDebugArgs().addAll(defaultArguments.linuxDebugCompilerArgs);
+        platform.getCppCompiler().getReleaseArgs().addAll(defaultArguments.linuxReleaseCompilerArgs);
+        platform.getcCompiler().getDebugArgs().addAll(defaultArguments.linuxDebugCompilerArgs);
+        platform.getcCompiler().getReleaseArgs().addAll(defaultArguments.linuxReleaseCompilerArgs);
+        platform.getCppCompiler().getDebugArgs().add(defaultArguments.unixSymbolArg);
+        platform.getcCompiler().getDebugArgs().add(defaultArguments.unixSymbolArg);
+    }
+
+    public void addMacArgs(PlatformConfig platform) {
+        platform.getCppCompiler().getArgs().addAll(defaultArguments.macCompilerArgs);
+        platform.getcCompiler().getArgs().addAll(defaultArguments.macCCompilerArgs);
+        platform.getLinker().getArgs().addAll(defaultArguments.macLinkerArgs);
+        platform.getCppCompiler().getDebugArgs().addAll(defaultArguments.macDebugCompilerArgs);
+        platform.getCppCompiler().getReleaseArgs().addAll(defaultArguments.macReleaseCompilerArgs);
+        platform.getObjcCompiler().getArgs().addAll(defaultArguments.macObjcCompilerArgs);
+        platform.getObjcppCompiler().getArgs().addAll(defaultArguments.macObjcppCompilerArgs);
+
+        platform.getcCompiler().getDebugArgs().addAll(defaultArguments.macDebugCompilerArgs);
+        platform.getcCompiler().getReleaseArgs().addAll(defaultArguments.macReleaseCompilerArgs);
+
+        platform.getObjcppCompiler().getDebugArgs().addAll(defaultArguments.macDebugCompilerArgs);
+        platform.getObjcppCompiler().getReleaseArgs().addAll(defaultArguments.macReleaseCompilerArgs);
+
+        platform.getObjcCompiler().getDebugArgs().addAll(defaultArguments.macDebugCompilerArgs);
+        platform.getObjcCompiler().getReleaseArgs().addAll(defaultArguments.macReleaseCompilerArgs);
+
+        platform.getCppCompiler().getDebugArgs().add(defaultArguments.unixSymbolArg);
+        platform.getcCompiler().getDebugArgs().add(defaultArguments.unixSymbolArg);
+        platform.getObjcCompiler().getDebugArgs().add(defaultArguments.unixSymbolArg);
+        platform.getObjcppCompiler().getDebugArgs().add(defaultArguments.unixSymbolArg);
+    }
+
+    private final ObjectFactory objects;
+
+    public void addVendorDeps() {
+        project.getPlugins().apply(WPIVendorDepsPlugin.class);
+    }
+
+    private WPIVendorDepsExtension vendorDeps;
+
+    public WPIVendorDepsExtension getVendorDeps() {
+        if (vendorDeps == null) {
+            vendorDeps = project.getExtensions().getByType(WPIVendorDepsExtension.class);
+        }
+        return vendorDeps;
+    }
+
+    private final Project project;
+
+    @Inject
+    public WPINativeUtilsExtension(NativeUtilsExtension nativeExt, Project project) {
+        this.nativeExt = nativeExt;
+        this.objects = project.getObjects();
+        this.project = project;
+
+        this.platforms = objects.newInstance(Platforms.class);
+        defaultArguments = objects.newInstance(DefaultArguments.class);
+
+        PlatformConfig windowsx86_64 = nativeExt.getPlatformConfigs().create(platforms.windowsx64);
+        PlatformConfig windowsx86 = nativeExt.getPlatformConfigs().create(platforms.windowsx86);
+        PlatformConfig windowsarm64 = nativeExt.getPlatformConfigs().create(platforms.windowsarm64);
+        windowsPlatforms.put(platforms.windowsx64, windowsx86_64);
+        windowsPlatforms.put(platforms.windowsx86, windowsx86);
+        windowsPlatforms.put(platforms.windowsarm64, windowsarm64);
+        PlatformConfig linuxx86_64 = nativeExt.getPlatformConfigs().create(platforms.linuxx64);
+        PlatformConfig osxuniversal = nativeExt.getPlatformConfigs().create(platforms.osxuniversal);
+        PlatformConfig linuxarm64 = nativeExt.getPlatformConfigs().create(platforms.linuxarm64);
+        PlatformConfig linuxsystemcore = nativeExt.getPlatformConfigs().create(platforms.systemcore);
+        unixPlatforms.put(platforms.linuxx64, linuxx86_64);
+        unixPlatforms.put(platforms.osxuniversal, osxuniversal);
+        unixPlatforms.put(platforms.linuxarm64, linuxarm64);
+        unixPlatforms.put(platforms.systemcore, linuxsystemcore);
+
+        linuxsystemcore.getPlatformPath().set("linux/systemcore");
+        addLinuxCrossArgs(linuxsystemcore);
+        linuxsystemcore.getLinker().getArgs().add("-lsystemd");
+
+        linuxarm64.getPlatformPath().set("linux/arm64");
+        addLinuxCrossArgs(linuxarm64);
+
+        windowsx86.getPlatformPath().set("windows/x86");
+        addWindowsArgs(windowsx86);
+
+        windowsx86_64.getPlatformPath().set("windows/x86-64");
+        addWindowsArgs(windowsx86_64);
+
+        windowsarm64.getPlatformPath().set("windows/arm64");
+        addWindowsArgs(windowsarm64);
+
+        linuxx86_64.getPlatformPath().set("linux/x86-64");
+        addLinuxArgs(linuxx86_64);
+
+        osxuniversal.getPlatformPath().set("osx/universal");
+        addMacArgs(osxuniversal);
+    }
+
+    public void addMacMinimumVersionArg() {
+        PlatformConfig platform = unixPlatforms.get(platforms.osxuniversal);
+        platform.getcCompiler().getArgs().add(defaultArguments.macMinimumVersionArg);
+        platform.getCppCompiler().getArgs().add(defaultArguments.macMinimumVersionArg);
+        platform.getObjcCompiler().getArgs().add(defaultArguments.macMinimumVersionArg);
+        platform.getObjcppCompiler().getArgs().add(defaultArguments.macMinimumVersionArg);
+        platform.getLinker().getArgs().add(defaultArguments.macMinimumVersionArg);
+    }
+
+    public static abstract class DependencyVersions {
+        public abstract Property<String> getWpiVersion();
+
+        public abstract Property<String> getMrcLibVersion();
+
+        public abstract Property<String> getOpencvVersion();
+
+        public abstract Property<String> getLibSdlGpuVersion();
+    }
+
+    private void addPlatformReleaseSymbolGeneration(String platform) {
+        PlatformConfig plat = windowsPlatforms.get(platform);
+        if (plat != null) {
+            plat.getCppCompiler().getReleaseArgs().add(defaultArguments.windowsSymbolArg);
+            plat.getcCompiler().getReleaseArgs().add(defaultArguments.windowsSymbolArg);
+            return;
+        }
+        plat = unixPlatforms.get(platform);
+        if (plat != null) {
+            plat.getCppCompiler().getArgs().add(defaultArguments.unixSymbolArg);
+            plat.getcCompiler().getArgs().add(defaultArguments.unixSymbolArg);
+            if (platform.equals(platforms.osxuniversal)) {
+                plat.getObjcCompiler().getArgs().add(defaultArguments.unixSymbolArg);
+                plat.getObjcppCompiler().getArgs().add(defaultArguments.unixSymbolArg);
+            }
+            return;
+        }
+    }
+
+    public void addReleaseSymbolGeneration(String... platforms) {
+        if (platforms.length == 0) {
+            for (String platform : this.platforms.allPlatforms) {
+                addPlatformReleaseSymbolGeneration(platform);
+            }
+        } else {
+            for (String platform : platforms) {
+                addPlatformReleaseSymbolGeneration(platform);
+            }
+        }
+    }
+
+    private void addPlatformWarnings(String platform) {
+        PlatformConfig plat = windowsPlatforms.get(platform);
+        if (plat != null) {
+            plat.getCppCompiler().getArgs().addAll(0, defaultArguments.windowsWarningArgs);
+            plat.getcCompiler().getArgs().addAll(0, defaultArguments.windowsWarningArgs);
+            return;
+        }
+        plat = unixPlatforms.get(platform);
+        if (plat != null) {
+            plat.getCppCompiler().getArgs().addAll(0, defaultArguments.unixWarningArgs);
+            plat.getcCompiler().getArgs().addAll(0, defaultArguments.unixWarningArgs);
+            if (platform.equals(platforms.osxuniversal)) {
+                plat.getObjcCompiler().getArgs().addAll(0, defaultArguments.unixWarningArgs);
+                plat.getObjcppCompiler().getArgs().addAll(0, defaultArguments.unixWarningArgs);
+            }
+            return;
+        }
+    }
+
+    public void addWarnings(String... platforms) {
+        if (platforms.length == 0) {
+            for (String platform : this.platforms.allPlatforms) {
+                addPlatformWarnings(platform);
+            }
+        } else {
+            for (String platform : platforms) {
+                addPlatformWarnings(platform);
+            }
+        }
+    }
+
+    private void addPlatformWarningsAsErrors(String platform) {
+        PlatformConfig plat = windowsPlatforms.get(platform);
+        if (plat != null) {
+            plat.getCppCompiler().getArgs().addAll(0, defaultArguments.windowsWarningsAsErrorsArgs);
+            plat.getcCompiler().getArgs().addAll(0, defaultArguments.windowsWarningsAsErrorsArgs);
+            return;
+        }
+        plat = unixPlatforms.get(platform);
+        if (plat != null) {
+            plat.getCppCompiler().getArgs().addAll(0, defaultArguments.unixWarningsAsErrorsArgs);
+            plat.getcCompiler().getArgs().addAll(0, defaultArguments.unixWarningsAsErrorsArgs);
+            if (platform.equals(platforms.osxuniversal)) {
+                plat.getObjcCompiler().getArgs().addAll(0, defaultArguments.unixWarningArgs);
+                plat.getObjcppCompiler().getArgs().addAll(0, defaultArguments.unixWarningsAsErrorsArgs);
+            }
+            return;
+        }
+    }
+
+    public void addWarningsAsErrors(String... platforms) {
+        if (platforms.length == 0) {
+            for (String platform : this.platforms.allPlatforms) {
+                addPlatformWarningsAsErrors(platform);
+            }
+        } else {
+            for (String platform : platforms) {
+                addPlatformWarningsAsErrors(platform);
+            }
+        }
+    }
+
+    private DependencyVersions dependencyVersions;
+
+    private void registerStandardDependency(ExtensiblePolymorphicDomainObjectContainer<NativeDependency> configs,
+            String name, String groupId, String artifactId, Property<String> version) {
+        configs.register(name + "_shared", WPISharedMavenDependency.class, c -> {
+            c.getGroupId().set(groupId);
+            c.getArtifactId().set(artifactId);
+            c.getHeaderClassifier().set("headers");
+            c.getSourceClassifier().set("sources");
+            c.getExt().set("zip");
+            c.getVersion().set(version);
+            c.getExtraSharedExcludes().add("**/*java*");
+            c.getExtraSharedExcludes().add("**/*jni*");
+            c.getTargetPlatforms().addAll(this.platforms.allPlatforms);
+        });
+        configs.register(name + "_static", WPIStaticMavenDependency.class, c -> {
+            c.getGroupId().set(groupId);
+            c.getArtifactId().set(artifactId);
+            c.getHeaderClassifier().set("headers");
+            c.getSourceClassifier().set("sources");
+            c.getExt().set("zip");
+            c.getVersion().set(version);
+            c.getExtraSharedExcludes().add("**/*java*");
+            c.getExtraSharedExcludes().add("**/*jni*");
+            c.getTargetPlatforms().addAll(this.platforms.allPlatforms);
+        });
+    }
+
+    private void registerSharedOnlyStandardDependency(
+            ExtensiblePolymorphicDomainObjectContainer<NativeDependency> configs,
+            String name, String groupId, String artifactId, Property<String> version) {
+        configs.register(name + "_shared", WPISharedMavenDependency.class, c -> {
+            c.getGroupId().set(groupId);
+            c.getArtifactId().set(artifactId);
+            c.getHeaderClassifier().set("headers");
+            c.getSourceClassifier().set("sources");
+            c.getExt().set("zip");
+            c.getVersion().set(version);
+            c.getExtraSharedExcludes().add("**/*java*");
+            c.getExtraSharedExcludes().add("**/*jni*");
+            c.getTargetPlatforms().addAll(this.platforms.allPlatforms);
+        });
+    }
+
+    private void registerStaticOnlyStandardDependency(
+            ExtensiblePolymorphicDomainObjectContainer<NativeDependency> configs,
+            String name, String groupId, String artifactId, Property<String> version) {
+        configs.register(name + "_static", WPIStaticMavenDependency.class, c -> {
+            c.getGroupId().set(groupId);
+            c.getArtifactId().set(artifactId);
+            c.getHeaderClassifier().set("headers");
+            c.getSourceClassifier().set("sources");
+            c.getExt().set("zip");
+            c.getVersion().set(version);
+            c.getTargetPlatforms().addAll(this.platforms.allPlatforms);
+        });
+    }
+
+    private DependencyVersions versions;
+
+    public DependencyVersions getVersions() {
+        return versions;
+    }
+
+    public void configureDependencies(Action<DependencyVersions> dependencies) {
+        if (dependencyVersions != null) {
+            return;
+        }
+        dependencyVersions = objects.newInstance(DependencyVersions.class);
+        dependencyVersions.getWpiVersion().set("-1");
+        dependencyVersions.getMrcLibVersion().set("-1");
+        dependencyVersions.getOpencvVersion().set("-1");
+
+        dependencies.execute(dependencyVersions);
+        versions = dependencyVersions;
+        ExtensiblePolymorphicDomainObjectContainer<NativeDependency> configs = nativeExt.getNativeDependencyContainer();
+
+        Property<String> wpiVersion = dependencyVersions.getWpiVersion();
+        registerStandardDependency(configs, "wpiutil", "org.wpilib.wpiutil", "wpiutil-cpp", wpiVersion);
+        registerStandardDependency(configs, "wpinet", "org.wpilib.wpinet", "wpinet-cpp", wpiVersion);
+        registerStandardDependency(configs, "ntcore", "org.wpilib.ntcore", "ntcore-cpp", wpiVersion);
+        registerStandardDependency(configs, "hal", "org.wpilib.hal", "hal-cpp", wpiVersion);
+        registerStandardDependency(configs, "cscore", "org.wpilib.cscore", "cscore-cpp", wpiVersion);
+        registerStandardDependency(configs, "cameraserver", "org.wpilib.cameraserver", "cameraserver-cpp",
+                wpiVersion);
+        registerStandardDependency(configs, "wpilibc", "org.wpilib.wpilibc", "wpilibc-cpp", wpiVersion);
+        registerStandardDependency(configs, "datalog", "org.wpilib.datalog", "datalog-cpp", wpiVersion);
+        registerStandardDependency(configs, "wpimath", "org.wpilib.wpimath", "wpimath-cpp",
+                wpiVersion);
+        registerStandardDependency(configs, "fields", "org.wpilib.fields", "fields-cpp", wpiVersion);
+        registerStandardDependency(configs, "field_images", "org.wpilib.fields", "field-images-cpp", wpiVersion);
+        registerStandardDependency(configs, "wpilib_drivers", "org.wpilib.drivers", "drivers-cpp",
+                wpiVersion);
+        registerStandardDependency(configs, "telemetry", "org.wpilib.telemetry", "telemetry-cpp",
+                wpiVersion);
+        registerStandardDependency(configs, "tunables", "org.wpilib.tunables", "tunables-cpp",
+                wpiVersion);
+
+        registerSharedOnlyStandardDependency(configs, "apriltag", "org.wpilib.apriltag", "apriltag-cpp",
+                wpiVersion);
+
+        registerStandardDependency(configs, "opencv", "org.wpilib.thirdparty.opencv", "opencv-cpp",
+                dependencyVersions.getOpencvVersion());
+        registerStaticOnlyStandardDependency(configs, "catch2", "org.wpilib.thirdparty.catch2",
+                "catch2-cpp",
+                wpiVersion);
+
+        configs.register("libsdlgpu_shared", WPISharedMavenDependency.class, c -> {
+            c.getGroupId().set("org.wpilib.thirdparty");
+            c.getArtifactId().set("libsdl-gpu");
+            c.getHeaderClassifier().set("headers");
+            c.getSourceClassifier().set("sources");
+            c.getExt().set("zip");
+            c.getVersion().set(dependencyVersions.getLibSdlGpuVersion());
+            c.getSharedClassifierSuffix().set("shared");
+            c.getExtraSharedExcludes().add("**/libusb*");
+            c.getTargetPlatforms().addAll(List.of(platforms.linuxx64, platforms.linuxarm64,
+                    platforms.osxuniversal, platforms.windowsx64, platforms.windowsarm64));
+        });
+
+        configs.register("mrclib_shared", WPISharedMavenDependency.class, c -> {
+            c.getGroupId().set("org.wpilib.mrclib");
+            c.getArtifactId().set("mrclib-cpp");
+            c.getHeaderClassifier().set("headers");
+            c.getExt().set("zip");
+            c.getVersion().set(dependencyVersions.getMrcLibVersion());
+            c.getSkipAtRuntimePlatforms().add(this.platforms.systemcore);
+            c.getTargetPlatforms().addAll(this.platforms.allPlatforms);
+            c.getNoDebugSplit().set(true);
+        });
+
+        // 2027
+        configs.register("wpilib_jni", AllPlatformsCombinedNativeDependency.class, c -> {
+            ListProperty<String> d = c.getDependencies();
+            d.set(List.of("ntcore_shared", "hal_shared", "datalog_shared", "wpimath_shared", "wpinet_shared",
+                    "wpiutil_shared", "mrclib_shared"));
+        });
+
+        configs.register("wpilib_static", AllPlatformsCombinedNativeDependency.class, c -> {
+            ListProperty<String> d = c.getDependencies();
+            d.set(List.of("wpilib_drivers_static", "wpilibc_static", "ntcore_static", "hal_static", "datalog_static", "fields_static", "wpimath_static",
+                    "wpinet_static", "telemetry_static", "tunables_static", "wpiutil_static", "mrclib_shared"));
+        });
+
+        configs.register("wpilib_shared", AllPlatformsCombinedNativeDependency.class, c -> {
+            ListProperty<String> d = c.getDependencies();
+            d.set(List.of("wpilib_drivers_shared","wpilibc_shared", "ntcore_shared", "hal_shared", "datalog_shared", "fields_shared", "wpimath_shared",
+                    "wpinet_shared", "telemetry_shared", "tunables_shared", "wpiutil_shared", "mrclib_shared"));
+        });
+
+        configs.register("driver_static", AllPlatformsCombinedNativeDependency.class, c -> {
+            ListProperty<String> d = c.getDependencies();
+            d.set(List.of("hal_static", "datalog_static", "wpimath_static", "wpinet_static", "wpiutil_static",
+                    "mrclib_shared"));
+        });
+
+        configs.register("driver_shared", AllPlatformsCombinedNativeDependency.class, c -> {
+            ListProperty<String> d = c.getDependencies();
+            d.set(List.of("hal_shared", "datalog_shared", "wpimath_shared", "wpinet_shared", "wpiutil_shared",
+                    "mrclib_shared"));
+        });
+
+        configs.register("vision_jni_shared", AllPlatformsCombinedNativeDependency.class, c -> {
+            ListProperty<String> d = c.getDependencies();
+            d.set(List.of("cscore_shared", "apriltag_shared", "opencv_shared"));
+        });
+
+        configs.register("vision_jni_static", AllPlatformsCombinedNativeDependency.class, c -> {
+            ListProperty<String> d = c.getDependencies();
+            d.set(List.of("cscore_static", "opencv_static"));
+        });
+
+        configs.register("vision_shared", AllPlatformsCombinedNativeDependency.class, c -> {
+            ListProperty<String> d = c.getDependencies();
+            d.set(List.of("cameraserver_shared", "cscore_shared", "apriltag_shared", "opencv_shared"));
+        });
+
+        configs.register("vision_static", AllPlatformsCombinedNativeDependency.class, c -> {
+            ListProperty<String> d = c.getDependencies();
+            d.set(List.of("cameraserver_static", "cscore_static", "opencv_static"));
+        });
+    }
+}

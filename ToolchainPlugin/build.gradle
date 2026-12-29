@@ -9,22 +9,23 @@ plugins {
 
 repositories {
     maven {
-        url "https://plugins.gradle.org/m2/"
+        url = "https://plugins.gradle.org/m2/"
     }
     mavenLocal()
 }
 
 dependencies {
-    // For some utility classes. We don't actually apply DeployUtils to the FRCToolchain,
+    // For some utility classes. We don't actually apply DeployUtils to the FIRSTToolchain,
     // but we do in GradleRIO
-    api 'edu.wpi.first:DeployUtils:2023.0.0'
-    api 'de.undercouch:gradle-download-task:4.0.1'
+    api 'org.wpilib:DeployUtils:2027.2.0'
+    api 'de.undercouch:gradle-download-task:5.6.0'
 
-    testImplementation('org.spockframework:spock-core:2.0-M4-groovy-3.0') {
+    testImplementation('org.spockframework:spock-core:2.4-M6-groovy-4.0') {
         exclude group: 'org.codehaus.groovy'
     }
     testImplementation("org.junit.jupiter:junit-jupiter-api:5.7.1")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testImplementation gradleTestKit()
 }
 
@@ -32,16 +33,13 @@ tasks.withType(Test).configureEach {
     useJUnitPlatform()
 }
 
-archivesBaseName = "Toolchain"
+base {
+    archivesName = "Toolchain"
+}
 
-sourceCompatibility = 11
-targetCompatibility = 11
-
-pluginBundle {
-    website = 'https://github.com/wpilibsuite/native-utils'
-    vcsUrl = 'https://github.com/wpilibsuite/native-utils'
-    description = 'FRC Toolchain Standalone Gradle Plugin'
-    tags = ['frc', 'wpilib', 'gradlerio']
+java {
+    sourceCompatibility = 17
+    targetCompatibility = 17
 }
 
 if (project.hasProperty('RunToolchainTests')) {
@@ -51,11 +49,15 @@ if (project.hasProperty('RunToolchainTests')) {
 }
 
 gradlePlugin {
+    website = 'https://github.com/wpilibsuite/native-utils'
+    vcsUrl = 'https://github.com/wpilibsuite/native-utils'
     plugins {
         toolchain {
-            id = 'edu.wpi.first.Toolchain'
+            id = 'org.wpilib.Toolchain'
             displayName = 'Toolchain'
-            implementationClass = 'edu.wpi.first.toolchain.ToolchainPlugin'
+            implementationClass = 'org.wpilib.toolchain.ToolchainPlugin'
+            description = 'FIRST Toolchain Standalone Gradle Plugin'
+            tags = ['frc', 'ftc', 'first', 'wpilib', 'gradlerio']
         }
     }
 }
