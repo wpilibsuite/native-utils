@@ -3,7 +3,7 @@ import org.wpilib.nativeutils.vendordeps.WPIVendorDepsPlugin
 
 plugins {
     id "cpp"
-    id "org.wpilib.NativeUtils" version "2027.16.4"
+    id "org.wpilib.NativeUtils" version "2027.17.0"
 }
 
 nativeUtils.addWpiNativeUtils()

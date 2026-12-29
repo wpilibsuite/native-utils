@@ -1,263 +1,131 @@
 package org.wpilib.nativeutils.java;
 
+import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
-import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.jar.JarFile;
-import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.ClassVisitor;
-import org.objectweb.asm.FieldVisitor;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.Type;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.commons.ClassRemapper;
+import org.objectweb.asm.commons.Remapper;
 
-public class PreloadScanner implements AutoCloseable {
-  private interface ClassPathElement extends AutoCloseable {
-    InputStream openClass(String className);
+/** Scans deployed bytecode without loading robot code or searching Gradle's own class path. */
+final class PreloadScanner implements Closeable {
+  private interface ClassSource {
+    InputStream open() throws IOException;
   }
 
-  private static class JarElement implements ClassPathElement {
-    JarElement(JarFile file) {
-      m_file = file;
-    }
+  private final Map<String, ClassSource> sources = new HashMap<>();
+  private final List<JarFile> jars = new ArrayList<>();
+  private final Set<String> roots = new HashSet<>();
+  private final Runtime.Version version;
 
-    @Override
-    public void close() throws Exception {
-      m_file.close();
-    }
-
-    @Override
-    public InputStream openClass(String className) {
-      ZipEntry entry = m_file.getEntry(className + ".class");
-      try {
-        return entry == null ? null : m_file.getInputStream(entry);
-      } catch (IOException e) {
-        return null;
-      }
-    }
-
-    final JarFile m_file;
+  PreloadScanner(int javaVersion) {
+    version = Runtime.Version.parse(Integer.toString(javaVersion));
   }
 
-  private static class DirElement implements ClassPathElement {
-    DirElement(Path path) {
-      m_path = path;
-    }
-
-    @Override
-    public void close() {}
-
-    @Override
-    public InputStream openClass(String className) {
-      try {
-        return Files.newInputStream(m_path.resolve(className + ".class"));
-      } catch (IOException e) {
-        return null;
-      }
-    }
-
-    Path m_path;
-  }
-
-  final List<ClassPathElement> m_classPath = new ArrayList<>();
-  final Set<String> m_seen = new HashSet<>(500);
-  final Set<String> m_ignored = new HashSet<>(500);
-  final Set<String> m_ignoredPrefixes = new HashSet<>(20);
-
-  public PreloadScanner() {
-    // by default, ignore built-in (typically fast to load) and rarely used classes
-    // this list is a trade-off between the startup time and potential later delays
-    m_ignoredPrefixes.add("java/lang/");
-    m_ignoredPrefixes.add("java/io/");
-    m_ignoredPrefixes.add("java/math/");
-    m_ignoredPrefixes.add("java/net/");
-    m_ignoredPrefixes.add("java/nio/channels/");
-    m_ignoredPrefixes.add("java/nio/charset/");
-    m_ignoredPrefixes.add("java/nio/file/");
-    m_ignoredPrefixes.add("java/security/");
-    m_ignoredPrefixes.add("java/text/");
-    m_ignoredPrefixes.add("java/time/");
-    m_ignoredPrefixes.add("java/util/jar/");
-    m_ignoredPrefixes.add("java/util/random/");
-    m_ignoredPrefixes.add("java/util/regex/");
-    m_ignoredPrefixes.add("java/util/spi/");
-    m_ignoredPrefixes.add("java/util/stream/");
-    m_ignoredPrefixes.add("java/util/zip/");
-    m_ignoredPrefixes.add("javax/");
-    m_ignoredPrefixes.add("jdk/internal/");
-    m_ignoredPrefixes.add("com/sun/crypto/");
-    m_ignoredPrefixes.add("sun/net/");
-    m_ignoredPrefixes.add("sun/nio/");
-    m_ignoredPrefixes.add("sun/security/");
-    m_ignoredPrefixes.add("sun/util/");
-  }
-
-  private void addInternalName(List<String> toVisit, String nativeName) {
-    if (nativeName == null) {
-      return;
-    }
-    // Look inside array types
-    if (nativeName.startsWith("[") || nativeName.endsWith(";")) {
-      Type t = Type.getType(nativeName);
-      if (t.getSort() == Type.ARRAY) {
-        t = t.getElementType();
-      }
-      if (t.getSort() == Type.OBJECT) {
-        nativeName = t.getInternalName();
-      } else {
-        return;
-      }
-    }
-    // ignore B, I, etc.
-    if (nativeName.length() == 1) {
-      return;
-    }
-    if (m_seen.contains(nativeName) || m_ignored.contains(nativeName)) {
-      return;
-    }
-    for (String prefix : m_ignoredPrefixes) {
-      if (nativeName.startsWith(prefix)) {
-        m_ignored.add(nativeName);  // add to ignored list to speed up duplicate hits
-        return;
-      }
-    }
-    if (m_seen.add(nativeName)) {
-      toVisit.add(nativeName);
-    }
-  }
-
-  private void scanInner(String className) {
-    ClassReader reader;
-    try (InputStream classStream = openClass(className)) {
-      reader = new ClassReader(classStream);
-      //System.out.println("Scanning " + className);
-    } catch(IOException e) {
-      System.err.println("Could not scan class " + className + ": " + e);
-      return;
-    }
-    final List<String> toVisit = new ArrayList<String>(10);
-    reader.accept(new ClassVisitor(Opcodes.ASM9) {
-      @Override
-      public void visit(int version, int access, String name, String signature, String superName, String[] interfaces) {
-        //System.out.println("Visit: " + superName + Arrays.toString(interfaces));
-        addInternalName(toVisit, superName);
-        for (String i : interfaces) {
-          addInternalName(toVisit, i);
+  void addClassPath(Iterable<File> classPath, boolean application) throws IOException {
+    for (File file : classPath) {
+      if (file.isDirectory()) {
+        var root = file.toPath();
+        try (var paths = Files.walk(root)) {
+          paths.filter(Files::isRegularFile).forEach(path -> addEntry(
+              root.relativize(path).toString().replace(File.separatorChar, '/'),
+              () -> Files.newInputStream(path), application));
         }
+      } else if (file.isFile()) {
+        // Use the target JVM's view of multi-release JARs, including version-only classes.
+        var jar = new JarFile(file, false, ZipFile.OPEN_READ, version);
+        jars.add(jar);
+        jar.versionedStream().forEach(entry ->
+            addEntry(entry.getName(), () -> jar.getInputStream(entry), application));
       }
-
-      @Override
-      public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
-        addInternalName(toVisit, descriptor);
-        return null;
-      }
-
-      @Override
-      public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
-        //System.out.println("Method: " + name + " " + descriptor + " " + signature);
-        return new MethodVisitor(Opcodes.ASM9) {
-          @Override
-          public void visitFieldInsn(int opcode, String owner, String name, String descriptor) {
-            //System.out.println("FieldInsn: " + owner);
-            addInternalName(toVisit, owner);
-          }
-
-          @Override
-          public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
-            //System.out.println("MethodInsn: " + owner + " " + name + " " + descriptor);
-            addInternalName(toVisit, owner);
-          }
-
-          @Override
-          public void visitTypeInsn(int opcode, String type) {
-            //System.out.println("TypeInsn: " + type);
-            addInternalName(toVisit, type);
-          }
-        };
-      }
-    }, ClassReader.SKIP_DEBUG|ClassReader.SKIP_FRAMES);
-    for (String i : toVisit) {
-      //System.out.println(i);
-      scanInner(i);
     }
   }
 
-  private InputStream openClass(String className) throws IOException {
-    for (ClassPathElement elem : m_classPath) {
-      InputStream stream = elem.openClass(className);
-      if (stream != null) {
-        return stream;
+  private void addEntry(String path, ClassSource source, boolean application) {
+    if (!path.endsWith(".class") || path.startsWith("META-INF/")) {
+      return;
+    }
+    String name = path.substring(0, path.length() - ".class".length());
+    String simpleName = name.substring(name.lastIndexOf('/') + 1);
+    if (simpleName.equals("module-info") || simpleName.equals("package-info") || simpleName.isEmpty()) {
+      return;
+    }
+    String binaryName = name.replace('/', '.');
+    sources.putIfAbsent(binaryName, source);
+    if (application) {
+      roots.add(binaryName);
+    }
+  }
+
+  Set<String> scan(boolean includeAll, Predicate<String> include, Predicate<String> exclude) throws IOException {
+    sources.keySet().removeIf(exclude);
+    if (includeAll) {
+      return new TreeSet<>(sources.keySet());
+    }
+
+    Set<String> results = new TreeSet<>();
+    for (String name : sources.keySet()) {
+      if (roots.contains(name) || include.test(name)) {
+        results.add(name);
       }
     }
-    // fall back to Java system class loader
-    return ClassLoader.getSystemResourceAsStream(className + ".class");
+    var pending = new ArrayDeque<>(results);
+
+    // ASM's remapper visits types in declarations, annotations, instructions, and bootstrap
+    // arguments (including constructor and method references). Preserve the names unchanged.
+    var references = new Remapper() {
+      @Override
+      public String map(String internalName) {
+        String name = internalName.replace('/', '.');
+        if (sources.containsKey(name) && results.add(name)) {
+          pending.add(name);
+        }
+        return internalName;
+      }
+    };
+    while (!pending.isEmpty()) {
+      String name = pending.remove();
+      try (var stream = sources.get(name).open()) {
+        new ClassReader(stream).accept(new ClassRemapper(new ClassWriter(0), references),
+            ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+      } catch (IllegalArgumentException e) {
+        throw new IOException("Could not scan class " + name, e);
+      }
+    }
+    return results;
   }
 
   @Override
-  public void close() {
-    for (ClassPathElement elem : m_classPath) {
+  public void close() throws IOException {
+    IOException failure = null;
+    for (var jar : jars) {
       try {
-        elem.close();
-      } catch (Exception e) {
-        // ignore
-      }
-    }
-    m_classPath.clear();
-  }
-
-  public void addIgnoredPrefix(String prefix) {
-    m_ignoredPrefixes.add(prefix);
-  }
-
-  public void removeIgnoredPrefix(String prefix) {
-    m_ignoredPrefixes.remove(prefix);
-  }
-
-  public void ignoreClass(String className) {
-    m_ignored.add(className);
-  }
-
-  public void setClassPath(Iterable<File> classPath) {
-    m_classPath.clear();
-    for (File file : classPath) {
-      if (file.isDirectory()) {
-        try {
-          m_classPath.add(new DirElement(file.toPath()));
-        } catch (InvalidPathException e) {
-          System.err.println("Could not resolve directory " + file + ": " + e);
-        }
-      } else if (file.isFile() && file.getName().endsWith(".jar")) {
-        try {
-          m_classPath.add(new JarElement(new JarFile(file)));
-        } catch (IOException e) {
-          System.err.println("Could not open JAR file " + file + ": " + e);
+        jar.close();
+      } catch (IOException e) {
+        if (failure == null) {
+          failure = e;
+        } else {
+          failure.addSuppressed(e);
         }
       }
     }
-  }
-
-  public void scan(String className) {
-    m_ignored.remove(className);
-    scanInner(className.replace('.', '/'));
-  }
-
-  public List<String> getResults() {
-    List<String> keys = new ArrayList<>(m_seen);
-    Collections.sort(keys);
-    List<String> results = new ArrayList<>(m_seen.size());
-    for (String i : keys) {
-      results.add(i.replace("/", "."));
+    if (failure != null) {
+      throw failure;
     }
-    return results;
   }
 }

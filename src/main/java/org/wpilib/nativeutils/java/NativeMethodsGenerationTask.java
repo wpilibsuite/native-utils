@@ -1,45 +1,30 @@
 package org.wpilib.nativeutils.java;
 
 import java.io.IOException;
-import java.nio.charset.Charset;
 import java.nio.file.Files;
-import java.nio.file.StandardOpenOption;
-import java.util.List;
-
-import javax.inject.Inject;
 
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.RegularFileProperty;
-import org.gradle.api.model.ObjectFactory;
+import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.OutputFile;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 
-public class NativeMethodsGenerationTask extends DefaultTask {
-  private final RegularFileProperty inputFile;
-  private final RegularFileProperty outputFile;
-
+/** Generates a C++ JNINativeMethod table for one compiled Java class. */
+@CacheableTask
+public abstract class NativeMethodsGenerationTask extends DefaultTask {
   @InputFile
-  public RegularFileProperty getInputFile() {
-    return inputFile;
-  }
+  @PathSensitive(PathSensitivity.NONE)
+  public abstract RegularFileProperty getInputFile();
 
   @OutputFile
-  public RegularFileProperty getOutputFile() {
-    return outputFile;
-  }
-
-  @Inject
-  public NativeMethodsGenerationTask() {
-    ObjectFactory objects = getProject().getObjects();
-    inputFile = objects.fileProperty();
-    outputFile = objects.fileProperty();
-  }
+  public abstract RegularFileProperty getOutputFile();
 
   @TaskAction
-  public void execute() throws IOException {
-    NativeMethodsGenerator generator = new NativeMethodsGenerator();
-    List<String> results = generator.generate(inputFile.get().getAsFile().toPath());
-    Files.write(outputFile.get().getAsFile().toPath(), results, Charset.defaultCharset(), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+  public void generate() throws IOException {
+    var lines = new NativeMethodsGenerator().generate(getInputFile().get().getAsFile().toPath());
+    Files.writeString(getOutputFile().get().getAsFile().toPath(), String.join("\n", lines) + "\n");
   }
 }

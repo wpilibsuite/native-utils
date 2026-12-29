@@ -8,6 +8,7 @@ import org.gradle.internal.os.OperatingSystem;
 import org.wpilib.deployutils.DeployUtils;
 import org.wpilib.nativeutils.exports.ExportsConfigPlugin;
 import org.wpilib.nativeutils.exports.PrivateExportsConfigRules;
+import org.wpilib.nativeutils.java.JavaHelpersPlugin;
 import org.wpilib.nativeutils.pdb.PdbPlugin;
 import org.wpilib.nativeutils.platforms.PlatformRules;
 import org.wpilib.toolchain.ToolchainExtension;
@@ -36,6 +37,7 @@ public class NativeUtils implements Plugin<Project> {
 
     project.getExtensions().create("nativeUtils", NativeUtilsExtension.class, project, tcExt);
 
+    project.getPluginManager().apply(JavaHelpersPlugin.class);
     project.getPluginManager().apply(ExportsConfigPlugin.class);
     project.getPluginManager().apply(PrivateExportsConfigRules.class);
 
