@@ -1,6 +1,5 @@
 package org.wpilib.toolchain;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -25,7 +24,6 @@ import org.gradle.nativeplatform.toolchain.internal.metadata.CompilerMetaDataPro
 import org.gradle.nativeplatform.toolchain.internal.metadata.CompilerMetaDataProviderFactory;
 import org.gradle.platform.base.internal.toolchain.SearchResult;
 import org.gradle.process.ExecOperations;
-import org.gradle.process.ExecSpec;
 import org.gradle.util.internal.VersionNumber;
 
 public abstract class ToolchainDiscoverer implements Named {
@@ -221,17 +219,11 @@ public abstract class ToolchainDiscoverer implements Named {
         String tool = composer == null ? "g++" : composer.apply("gcc");
         String whichResult = tce.getWhichResult(tool);
         if (whichResult == null) {
-            ByteArrayOutputStream os = new ByteArrayOutputStream();
-            ByteArrayOutputStream errStr = new ByteArrayOutputStream();
-
-            operations.exec((ExecSpec spec) -> {
+            var lookup = project.getProviders().exec(spec -> {
                 spec.commandLine(OperatingSystem.current().isWindows() ? "where.exe" : "which", tool);
-                spec.setStandardOutput(os);
-                spec.setErrorOutput(errStr);
                 spec.setIgnoreExitValue(true);
             });
-
-            whichResult = os.toString().trim();
+            whichResult = lookup.getStandardOutput().getAsText().get().trim();
             tce.addWhichResult(tool, whichResult);
         }
 

@@ -61,10 +61,10 @@ public class OpenSdkToolchainBase {
         if (OperatingSystem.current().isWindows()) {
             platformId = "x86_64-w64-mingw32";
         } else if (OperatingSystem.current().isMacOsX()) {
-            platformId = (NativePlatforms.desktopPlatformArch(operations) == NativePlatforms.x64arch ? "x86_64" : "arm64")
+            platformId = (NativePlatforms.desktopPlatformArch(project.getProviders()).equals(NativePlatforms.x64arch) ? "x86_64" : "arm64")
                     + "-apple-darwin";
         } else {
-            String desktopPlatformArch = NativePlatforms.desktopPlatformArch(operations);
+            String desktopPlatformArch = NativePlatforms.desktopPlatformArch(project.getProviders());
             if (desktopPlatformArch.equals(NativePlatforms.arm64arch)) {
                 platformId = "aarch64-trixie-linux-gnu";
             } else {

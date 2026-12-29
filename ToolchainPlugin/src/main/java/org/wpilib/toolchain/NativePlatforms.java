@@ -1,7 +1,9 @@
 package org.wpilib.toolchain;
 
 import java.io.ByteArrayOutputStream;
+import java.util.function.Supplier;
 
+import org.gradle.api.provider.ProviderFactory;
 import org.gradle.internal.os.OperatingSystem;
 import org.gradle.process.ExecOperations;
 
@@ -31,6 +33,25 @@ public class NativePlatforms {
     }
 
     public static String desktopPlatformArch(ExecOperations operations) {
+        return desktopPlatformArch(() -> {
+            ByteArrayOutputStream os = new ByteArrayOutputStream();
+            operations.exec(spec -> {
+                spec.commandLine("sysctl", "-in", "sysctl.proc_translated");
+                spec.setStandardOutput(os);
+                spec.setIgnoreExitValue(true);
+            });
+            return os.toString();
+        });
+    }
+
+    public static String desktopPlatformArch(ProviderFactory providers) {
+        return desktopPlatformArch(() -> providers.exec(spec -> {
+            spec.commandLine("sysctl", "-in", "sysctl.proc_translated");
+            spec.setIgnoreExitValue(true);
+        }).getStandardOutput().getAsText().get());
+    }
+
+    private static String desktopPlatformArch(Supplier<String> translated) {
         if (OperatingSystem.current().isWindows()) {
             String arch = System.getenv("PROCESSOR_ARCHITECTURE");
             String wow64Arch = System.getenv("PROCESSOR_ARCHITEW6432");
@@ -38,13 +59,7 @@ public class NativePlatforms {
         } else if (OperatingSystem.current().isMacOsX()) {
             String desktop = desktopArchDirect();
             if (desktop.equals("x86-64")) {
-                ByteArrayOutputStream os = new ByteArrayOutputStream();
-                operations.exec(spec -> {
-                    spec.commandLine("sysctl", "-in", "sysctl.proc_translated");
-                    spec.setStandardOutput(os);
-                    spec.setIgnoreExitValue(true);
-                });
-                String isTranslated = os.toString().trim();
+                String isTranslated = translated.get().trim();
                 return isTranslated.equals("1") ? "arm64" : desktop;
             } else {
                 return desktop;

@@ -27,7 +27,7 @@ public class DefaultToolchainInstaller extends AbstractToolchainInstaller {
     private Provider<URL> sourceProvider;
     private Provider<File> installDirProvider;
     private final File gradleUserHomeDir;
-    private final DownloadAction downloadAction;
+    private final transient DownloadAction downloadAction;
     private final FileSystemOperations fileSystemOperations;
     private final ArchiveOperations archiveOperations;
 
@@ -51,6 +51,11 @@ public class DefaultToolchainInstaller extends AbstractToolchainInstaller {
 
     @Override
     public void install() {
+        install(downloadAction);
+    }
+
+    @Override
+    void install(DownloadAction downloadAction) {
         URL source = sourceProvider.get();
         File cacheLoc = new File(gradleUserHomeDir, "cache");
         File dst = new File(cacheLoc, "download/" + source.getPath());
