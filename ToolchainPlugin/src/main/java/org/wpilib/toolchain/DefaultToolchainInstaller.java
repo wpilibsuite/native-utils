@@ -27,7 +27,7 @@ public class DefaultToolchainInstaller extends AbstractToolchainInstaller {
     private Provider<URL> sourceProvider;
     private Provider<File> installDirProvider;
     private final File gradleUserHomeDir;
-    private final DownloadAction downloadAction;
+    private transient DownloadAction downloadAction;
     private final FileSystemOperations fileSystemOperations;
     private final ArchiveOperations archiveOperations;
 
@@ -47,6 +47,18 @@ public class DefaultToolchainInstaller extends AbstractToolchainInstaller {
         downloadAction = new DownloadAction(options.project);
         this.fileSystemOperations = fileSystemOperations;
         this.archiveOperations = archiveOperations;
+    }
+
+    @Override
+    void install(DownloadAction taskDownload) {
+        // Keep dispatch through the public override, including overrides that call super.install().
+        DownloadAction previous = downloadAction;
+        downloadAction = taskDownload;
+        try {
+            install();
+        } finally {
+            downloadAction = previous;
+        }
     }
 
     @Override

@@ -76,6 +76,7 @@ tasks.withType(JavaCompile) {
 def examplesFolder = file("$rootDir/testing")
 
 tasks.register('PatchExamples') {
+    def pluginVersion = project.version.toString()
     doLast {
         String regex = "(id\\s*?[\\\"|\\']org\\.wpilib\\.NativeUtils[\\\"|\\'].*?version\\s*?[\\\"|\\'])(.+?)([\\\"|\\'])";
 
@@ -84,7 +85,7 @@ tasks.register('PatchExamples') {
                 def buildGradleFile = new File(file, 'build.gradle')
                 if (buildGradleFile.exists() && buildGradleFile.isFile()) {
                     def text = buildGradleFile.text
-                    text = text.replaceAll(regex, "id \"org.wpilib.NativeUtils\" version \"${version}\"")
+                    text = text.replaceAll(regex, "id \"org.wpilib.NativeUtils\" version \"${pluginVersion}\"")
                     buildGradleFile.text = text
                 }
             }

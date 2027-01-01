@@ -3,6 +3,7 @@ package org.wpilib.nativeutils.vendordeps;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -10,13 +11,14 @@ import java.util.concurrent.ExecutionException;
 
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.Directory;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.options.Option;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
-import de.undercouch.gradle.tasks.download.DownloadAction;
+import de.undercouch.gradle.tasks.download.DownloadExtension;
 import org.wpilib.nativeutils.vendordeps.WPIVendorDepsExtension.JsonDependency;
 
 /**
@@ -25,8 +27,18 @@ import org.wpilib.nativeutils.vendordeps.WPIVendorDepsExtension.JsonDependency;
 public class VendorDepTask extends DefaultTask {
     private String url;
     private boolean update;
-    private DownloadAction downloadAction = new DownloadAction(getProject());
-    private WPIVendorDepsExtension wpiExt = getProject().getExtensions().getByType(WPIVendorDepsExtension.class);
+    private final DownloadExtension downloads = new DownloadExtension(this);
+    private final Provider<Directory> localCache = getProject().getExtensions()
+            .getByType(WPIVendorDepsExtension.class).getWpilibHome().dir("vendordeps");
+    private final Provider<File> destinationProvider;
+
+    public VendorDepTask() {
+        var project = getProject();
+        destinationProvider = project.provider(() -> {
+            Object folder = project.findProperty(WPIVendorDepsExtension.NATIVEUTILS_VENDOR_FOLDER_PROPERTY);
+            return project.file(folder != null ? folder : WPIVendorDepsExtension.DEFAULT_VENDORDEPS_FOLDER_NAME);
+        });
+    }
 
     @Option(option = "url", description = "The vendordep JSON URL or path")
     public void setURL(String url) {
@@ -46,19 +58,20 @@ public class VendorDepTask extends DefaultTask {
      */
     @TaskAction
     public void install() throws IOException, InterruptedException, ExecutionException {
+        File destination = destinationProvider.get();
         if (update) {
           Gson gson = new GsonBuilder().create();
-          Object property = getProject().findProperty(WPIVendorDepsExtension.NATIVEUTILS_VENDOR_FOLDER_PROPERTY);
-          File destfolder = new File(property != null ? (String)property : WPIVendorDepsExtension.DEFAULT_VENDORDEPS_FOLDER_NAME);
-          File[] vendordeps = destfolder.listFiles();
+          // Prerequisite tasks may have populated this directory since configuration.
+          File[] vendordeps = destination.listFiles();
           if (vendordeps != null) {
             for (File vendordep : vendordeps) {
               getLogger().info("Remotely fetching " + vendordep.toString());
-              BufferedReader reader = Files.newBufferedReader(Path.of(vendordep.getPath()));
-              var jsonUrl = gson.fromJson(reader, JsonDependency.class).jsonUrl;
+              String jsonUrl;
+              try (BufferedReader reader = Files.newBufferedReader(vendordep.toPath())) {
+                jsonUrl = gson.fromJson(reader, JsonDependency.class).jsonUrl;
+              }
               if (jsonUrl != null) {
-                url = jsonUrl;
-                downloadRemote(Path.of(vendordep.getPath()));
+                downloadRemote(jsonUrl, vendordep);
               } else {
                 getLogger().warn("Couldn't get jsonUrl for " + vendordep);
               }
@@ -68,13 +81,14 @@ public class VendorDepTask extends DefaultTask {
           }
         } else {
           String filename = findFileName(url);
-          Path dest = computeDest(filename);
+          Files.createDirectories(destination.toPath());
+          Path dest = destination.toPath().resolve(filename);
           if (url.startsWith("FIRSTLOCAL/")) {
-              getLogger().info("Locally fetching $filename");
+              getLogger().info("Locally fetching " + filename);
               copyLocal(filename, dest);
           } else {
               getLogger().info("Remotely fetching " + filename);
-              downloadRemote(dest);
+              downloadRemote(url, dest.toFile());
           }
 
           var destString = dest.toString();
@@ -88,9 +102,8 @@ public class VendorDepTask extends DefaultTask {
           } catch (IOException e) {
               throw new RuntimeException(e);
           }
-          File file = new File(destString);
-          int lastPathSeparator = dest.toString().lastIndexOf('/');
-          File newFile = new File(dest.toString().substring(0, lastPathSeparator + 1) + newFilename);
+          File file = dest.toFile();
+          File newFile = new File(destination, newFilename);
           boolean didRename = file.renameTo(newFile);
           if (didRename) {
             getLogger().info("Succesfully renamed " + file.toString() + " to " + newFile.toString());
@@ -122,22 +135,13 @@ public class VendorDepTask extends DefaultTask {
         return inputUrl.substring(lastUrlSeparator + 1);
     }
 
-    private Path computeDest(String filename) {
-        Object property = getProject().findProperty(WPIVendorDepsExtension.NATIVEUTILS_VENDOR_FOLDER_PROPERTY);
-        // find project vendordeps folder
-        String destfolder = property != null ? (String)property : WPIVendorDepsExtension.DEFAULT_VENDORDEPS_FOLDER_NAME;
-
-        return getProject().file(destfolder).toPath().resolve(filename);
-    }
-
     /**
      * Fetch and copy a vendor JSON from `WPILIBHOME/vendordeps`
      * @param filename the vendor JSON file name
      * @param dest the destination file
      */
     private void copyLocal(String filename, Path dest) {
-        Directory localCache = wpiExt.getWpilibHome().dir("vendordeps").get();
-        File localFolder = localCache.getAsFile();
+        File localFolder = localCache.get().getAsFile();
         if (!localFolder.isDirectory()) {
             getLogger().error("For some reason " + localFolder + " is not a folder");
             return;
@@ -149,7 +153,7 @@ public class VendorDepTask extends DefaultTask {
 
         // no matches means that source file doesn't exist
         if (matches.length < 1) {
-            getLogger().error("Vendordep file " + filename + " was not found in local wpilib vendordep folder (" + localCache.toString() + ").");
+            getLogger().error("Vendordep file " + filename + " was not found in local wpilib vendordep folder (" + localFolder + ").");
             return;
         }
 
@@ -169,14 +173,19 @@ public class VendorDepTask extends DefaultTask {
 
     /**
      * Download a vendor JSON file from a URL
+     * @param url the source URL
      * @param dest the destination file
      * @throws ExecutionException if completed exceptionally
      * @throws InterruptedException if cancelled
-     * @throws IOException if the download fails
      */
-    private void downloadRemote(Path dest) throws IOException, InterruptedException, ExecutionException {
-        downloadAction.src(url);
-        downloadAction.dest(dest.toFile());
-        downloadAction.execute().get();
+    private void downloadRemote(String url, File dest) throws InterruptedException, ExecutionException {
+        downloads.runAsync(download -> {
+            try {
+                download.src(url);
+            } catch (MalformedURLException e) {
+                throw new IllegalArgumentException("Invalid vendor JSON URL for " + dest, e);
+            }
+            download.dest(dest);
+        }).get();
     }
 }

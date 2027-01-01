@@ -81,12 +81,15 @@ public class ToolchainExtension {
             tc.setTargets(desc.getToolchainPlatform().get());
 
             if (discoverer != null) {
+                String cCompiler = discoverer.toolName("gcc");
+                String cppCompiler = discoverer.toolName("g++");
+                String archiver = discoverer.toolName("ar");
                 tc.eachPlatform(toolchain -> {
-                    toolchain.getcCompiler().setExecutable(discoverer.toolName("gcc"));
-                    toolchain.getCppCompiler().setExecutable(discoverer.toolName("g++"));
-                    toolchain.getLinker().setExecutable(discoverer.toolName("g++"));
-                    toolchain.getAssembler().setExecutable(discoverer.toolName("gcc"));
-                    toolchain.getStaticLibArchiver().setExecutable(discoverer.toolName("ar"));
+                    toolchain.getcCompiler().setExecutable(cCompiler);
+                    toolchain.getCppCompiler().setExecutable(cppCompiler);
+                    toolchain.getLinker().setExecutable(cppCompiler);
+                    toolchain.getAssembler().setExecutable(cCompiler);
+                    toolchain.getStaticLibArchiver().setExecutable(archiver);
                 });
 
                 if (discoverer.sysroot().isPresent())

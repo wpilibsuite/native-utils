@@ -1,6 +1,5 @@
 package org.wpilib.toolchain;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -25,28 +24,34 @@ import org.gradle.nativeplatform.toolchain.internal.metadata.CompilerMetaDataPro
 import org.gradle.nativeplatform.toolchain.internal.metadata.CompilerMetaDataProviderFactory;
 import org.gradle.platform.base.internal.toolchain.SearchResult;
 import org.gradle.process.ExecOperations;
-import org.gradle.process.ExecSpec;
 import org.gradle.util.internal.VersionNumber;
 
 public abstract class ToolchainDiscoverer implements Named {
 
     private final String name;
+    private final ProviderFactory providers;
     private final CompilerMetaDataProvider<GccMetadata> metadataProvider;
     private Optional<GccMetadata> metadataLazy;
     private final Provider<File> rootDir;
     private final Function<String, String> composer;
     private final ToolchainDescriptorBase descriptor;
+    private ToolchainGraphBuildService toolchainGraph;
 
     public static ToolchainDiscoverer createDiscoverer(String name, ToolchainDescriptorBase descriptor,
             Provider<File> rootDir, Function<String, String> composer, Project project) {
-        return project.getObjects().newInstance(ToolchainDiscoverer.class, name, descriptor, rootDir, composer);
+        var discoverer = project.getObjects().newInstance(ToolchainDiscoverer.class, name, descriptor, rootDir, composer);
+        var extension = project.getExtensions().findByType(ToolchainExtension.class);
+        if (extension != null) {
+            discoverer.toolchainGraph = extension.getToolchainGraphService();
+        }
+        return discoverer;
     }
 
     public static ToolchainDiscovererProperty createProperty(String name, ToolchainDescriptorBase descriptor,
             Provider<File> rootDir, Function<String, String> composer, Project project) {
         ToolchainDiscovererProperty prop = project.getObjects().newInstance(ToolchainDiscovererProperty.class, name);
         Provider<ToolchainDiscoverer> disc = project.provider(
-                () -> project.getObjects().newInstance(ToolchainDiscoverer.class, name, descriptor, rootDir, composer));
+                () -> createDiscoverer(name, descriptor, rootDir, composer, project));
         prop.getDiscoverers().add(disc);
         return prop;
     }
@@ -56,6 +61,7 @@ public abstract class ToolchainDiscoverer implements Named {
             Function<String, String> composer, CompilerMetaDataProviderFactory metaDataProviderFactory,
             ProviderFactory providers) {
         this.name = name;
+        this.providers = providers;
         this.rootDir = rootDir;
         this.composer = composer;
         this.metadataLazy = Optional.empty();
@@ -207,6 +213,18 @@ public abstract class ToolchainDiscoverer implements Named {
     private Optional<GccMetadata> metadata(File file, DiagnosticsVisitor visitor) {
         if (file == null || !file.exists())
             return Optional.empty();
+
+        // Gradle's metadata probe isn't a configuration input. Track GCC's full version
+        // once per executable so cache validation doesn't launch it for every project.
+        if (toolchainGraph == null || toolchainGraph.registerCompilerProbe(file)) {
+            File executable = file.getAbsoluteFile();
+            providers.exec(spec -> {
+                spec.commandLine(executable, "-dumpfullversion", "-dumpversion");
+                spec.setWorkingDir(executable.getParentFile());
+                spec.setIgnoreExitValue(true);
+            }).getStandardOutput().getAsText().get();
+        }
+
         SearchResult<GccMetadata> searchresult = metadataProvider.getCompilerMetaData(new ArrayList<File>(),
                 compilerSpec -> {
                     compilerSpec.executable(file);
@@ -221,17 +239,11 @@ public abstract class ToolchainDiscoverer implements Named {
         String tool = composer == null ? "g++" : composer.apply("gcc");
         String whichResult = tce.getWhichResult(tool);
         if (whichResult == null) {
-            ByteArrayOutputStream os = new ByteArrayOutputStream();
-            ByteArrayOutputStream errStr = new ByteArrayOutputStream();
-
-            operations.exec((ExecSpec spec) -> {
+            var lookup = project.getProviders().exec(spec -> {
                 spec.commandLine(OperatingSystem.current().isWindows() ? "where.exe" : "which", tool);
-                spec.setStandardOutput(os);
-                spec.setErrorOutput(errStr);
                 spec.setIgnoreExitValue(true);
             });
-
-            whichResult = os.toString().trim();
+            whichResult = lookup.getStandardOutput().getAsText().get().trim();
             tce.addWhichResult(tool, whichResult);
         }
 

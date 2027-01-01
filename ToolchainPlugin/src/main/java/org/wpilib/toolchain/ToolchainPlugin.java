@@ -27,11 +27,12 @@ public class ToolchainPlugin implements Plugin<Project> {
             t.setDescription("Explain Toolchains Plugin extension");
             t.usesService(serviceProvider);
 
-            t.doLast((task) -> {
+            var description = project.provider(() -> {
                 TreeFormatter formatter = new TreeFormatter();
                 ext.explain(formatter);
-                System.out.println(formatter.toString());
+                return formatter.toString();
             });
+            t.doLast(task -> System.out.println(description.get()));
         });
 
         ext.getToolchainDescriptors().all((ToolchainDescriptorBase desc) -> {
