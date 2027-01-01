@@ -30,11 +30,14 @@ public class VendorDepTask extends DefaultTask {
     private final DownloadExtension downloads = new DownloadExtension(this);
     private final Provider<Directory> localCache = getProject().getExtensions()
             .getByType(WPIVendorDepsExtension.class).getWpilibHome().dir("vendordeps");
-    private final File destination;
+    private final Provider<File> destinationProvider;
 
     public VendorDepTask() {
-        Object folder = getProject().findProperty(WPIVendorDepsExtension.NATIVEUTILS_VENDOR_FOLDER_PROPERTY);
-        destination = getProject().file(folder != null ? folder : WPIVendorDepsExtension.DEFAULT_VENDORDEPS_FOLDER_NAME);
+        var project = getProject();
+        destinationProvider = project.provider(() -> {
+            Object folder = project.findProperty(WPIVendorDepsExtension.NATIVEUTILS_VENDOR_FOLDER_PROPERTY);
+            return project.file(folder != null ? folder : WPIVendorDepsExtension.DEFAULT_VENDORDEPS_FOLDER_NAME);
+        });
     }
 
     @Option(option = "url", description = "The vendordep JSON URL or path")
@@ -55,6 +58,7 @@ public class VendorDepTask extends DefaultTask {
      */
     @TaskAction
     public void install() throws IOException, InterruptedException, ExecutionException {
+        File destination = destinationProvider.get();
         if (update) {
           Gson gson = new GsonBuilder().create();
           // Prerequisite tasks may have populated this directory since configuration.

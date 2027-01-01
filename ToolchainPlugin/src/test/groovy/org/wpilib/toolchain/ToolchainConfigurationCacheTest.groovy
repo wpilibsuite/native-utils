@@ -73,11 +73,61 @@ class ToolchainConfigurationCacheTest extends Specification {
     install.build().output.contains('Custom installer called')
   }
 
+  @Requires({ !os.windows })
+  def "projects share one GCC version probe per compiler path"() {
+    given:
+    new File(projectDir, 'settings.gradle') << "\ninclude 'second', 'third'\n"
+    buildFile << '''
+      def compilerRoot = rootProject.file(project.name == 'third' ? 'other' : 'shared')
+      descriptor.discoverers.add(ToolchainDiscoverer.createProperty('fixture', descriptor,
+          providers.provider { compilerRoot }, { tool -> tool }, project))
+    '''
+    ['second', 'third'].each { name ->
+      def subproject = new File(projectDir, name)
+      subproject.mkdir()
+      new File(subproject, 'build.gradle').text = buildFile.text
+    }
+    def shared = new File(projectDir, 'shared/bin/g++')
+    def other = new File(projectDir, 'other/bin/g++')
+    [shared, other].each { compiler ->
+      compiler.parentFile.mkdirs()
+      writeCompiler(compiler, 0)
+    }
+    def probes = { compiler -> new File(compiler.path + '.probes').readLines() }
+    def runner = createRunner('explainToolchains')
+
+    when:
+    def first = runner.build()
+
+    then:
+    first.output.count('Selected: fixture') == 3
+    probes(shared) == ['14.3.0']
+    probes(other) == ['14.3.0']
+
+    when:
+    def second = runner.build()
+
+    then:
+    second.output.contains('Configuration cache entry reused')
+    probes(shared) == ['14.3.0', '14.3.0']
+    probes(other) == ['14.3.0', '14.3.0']
+
+    when:
+    writeCompiler(other, 1)
+    def changed = runner.build()
+
+    then:
+    changed.output.count('Selected: fixture') == 2
+    changed.output.contains('sample: Not Found')
+  }
+
   // Emulate GCC's version query and the preprocessor macros Gradle uses for metadata.
   private static void writeCompiler(File compiler, int patch) {
     compiler.text = """#!/bin/sh
       case "\$1" in
-        -dump*) echo 14.3.$patch ;;
+        -dump*)
+          echo 14.3.$patch >> "\$0.probes"
+          echo 14.3.$patch ;;
         *)
           echo '#define __GNUC__ 14'
           echo '#define __GNUC_MINOR__ 3'

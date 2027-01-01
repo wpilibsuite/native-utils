@@ -35,17 +35,23 @@ public abstract class ToolchainDiscoverer implements Named {
     private final Provider<File> rootDir;
     private final Function<String, String> composer;
     private final ToolchainDescriptorBase descriptor;
+    private ToolchainGraphBuildService toolchainGraph;
 
     public static ToolchainDiscoverer createDiscoverer(String name, ToolchainDescriptorBase descriptor,
             Provider<File> rootDir, Function<String, String> composer, Project project) {
-        return project.getObjects().newInstance(ToolchainDiscoverer.class, name, descriptor, rootDir, composer);
+        var discoverer = project.getObjects().newInstance(ToolchainDiscoverer.class, name, descriptor, rootDir, composer);
+        var extension = project.getExtensions().findByType(ToolchainExtension.class);
+        if (extension != null) {
+            discoverer.toolchainGraph = extension.getToolchainGraphService();
+        }
+        return discoverer;
     }
 
     public static ToolchainDiscovererProperty createProperty(String name, ToolchainDescriptorBase descriptor,
             Provider<File> rootDir, Function<String, String> composer, Project project) {
         ToolchainDiscovererProperty prop = project.getObjects().newInstance(ToolchainDiscovererProperty.class, name);
         Provider<ToolchainDiscoverer> disc = project.provider(
-                () -> project.getObjects().newInstance(ToolchainDiscoverer.class, name, descriptor, rootDir, composer));
+                () -> createDiscoverer(name, descriptor, rootDir, composer, project));
         prop.getDiscoverers().add(disc);
         return prop;
     }
@@ -209,11 +215,15 @@ public abstract class ToolchainDiscoverer implements Named {
             return Optional.empty();
 
         // Gradle's metadata probe isn't a configuration input. Track GCC's full version
-        // separately so replacing the compiler at the same path invalidates discovery.
-        providers.exec(spec -> {
-            spec.commandLine(file, "-dumpfullversion", "-dumpversion");
-            spec.setIgnoreExitValue(true);
-        }).getStandardOutput().getAsText().get();
+        // once per executable so cache validation doesn't launch it for every project.
+        if (toolchainGraph == null || toolchainGraph.registerCompilerProbe(file)) {
+            File executable = file.getAbsoluteFile();
+            providers.exec(spec -> {
+                spec.commandLine(executable, "-dumpfullversion", "-dumpversion");
+                spec.setWorkingDir(executable.getParentFile());
+                spec.setIgnoreExitValue(true);
+            }).getStandardOutput().getAsText().get();
+        }
 
         SearchResult<GccMetadata> searchresult = metadataProvider.getCompilerMetaData(new ArrayList<File>(),
                 compilerSpec -> {

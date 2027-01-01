@@ -1,9 +1,13 @@
 package org.wpilib.toolchain;
 
+import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import javax.inject.Inject;
 
@@ -40,6 +44,12 @@ public abstract class ToolchainGraphBuildService implements BuildService<BuildSe
 
     public void addWhichResult(String tool, String value) {
         whichResults.put(tool, value);
+    }
+
+    private final Set<Path> probedCompilers = ConcurrentHashMap.newKeySet();
+
+    boolean registerCompilerProbe(File compiler) {
+        return probedCompilers.add(compiler.toPath().toAbsolutePath().normalize());
     }
 
     public void setSinglePrintPerPlatform() {

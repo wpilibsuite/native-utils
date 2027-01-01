@@ -42,6 +42,49 @@ class ConfigurationCacheTest extends Specification {
     new File(projectDir, 'custom/Example.json').text == source.text
   }
 
+  def "vendordep #option honors a folder set after task realization"() {
+    given:
+    new File(projectDir, 'settings.gradle').text = "rootProject.name = 'sample'"
+    new File(projectDir, 'build.gradle').text = '''
+      plugins { id 'org.wpilib.NativeUtils' apply false }
+      apply plugin: org.wpilib.nativeutils.vendordeps.WPIVendorDepsPlugin
+      wpiVendorDeps.wpilibHome = layout.projectDirectory.dir('wpilib')
+      tasks.getByName('vendordep')
+      ext['nativeutils.vendordep.folder.path'] = 'custom'
+    '''
+    def source = new File(projectDir, 'wpilib/vendordeps/Example.json')
+    def custom = new File(projectDir, 'custom/Example.json')
+    def original = new File(projectDir, 'vendordeps/Example.json')
+    [source, custom, original].each { it.parentFile.mkdirs() }
+    def json = { version ->
+      JsonOutput.toJson([fileName: source.name, jsonUrl: source.toURI().toString(), version: version])
+    }
+    original.text = json('1')
+    custom.text = original.text
+    source.text = json('2')
+    def runner = GradleRunner.create().withProjectDir(projectDir).withPluginClasspath()
+        .withArguments('vendordep', option, '--configuration-cache', '--configuration-cache-problems=fail')
+
+    when:
+    runner.build()
+
+    then:
+    original.text == json('1')
+    custom.text == source.text
+
+    when:
+    source.text = json('3')
+    def result = runner.build()
+
+    then:
+    result.output.contains('Configuration cache entry reused')
+    original.text == json('1')
+    custom.text == source.text
+
+    where:
+    option << ['--url=FIRSTLOCAL/Example.json', '--update']
+  }
+
   def "vendor updates use an independent download for every file on cache reuse"() {
     given:
     new File(projectDir, 'settings.gradle').text = "rootProject.name = 'sample'"
