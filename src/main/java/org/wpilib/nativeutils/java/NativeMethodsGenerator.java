@@ -1,5 +1,7 @@
 package org.wpilib.nativeutils.java;
 
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,6 +38,24 @@ public class NativeMethodsGenerator {
     return out.toString();
   }
 
+  private static String jniStringLiteral(String value) throws IOException {
+    // RegisterNatives expects modified UTF-8. Skip the length prefix written by writeUTF.
+    var buffer = new ByteArrayOutputStream();
+    new DataOutputStream(buffer).writeUTF(value);
+    byte[] bytes = buffer.toByteArray();
+    var literal = new StringBuilder("\"");
+    for (int i = Short.BYTES; i < bytes.length; i++) {
+      int b = Byte.toUnsignedInt(bytes[i]);
+      if (b >= ' ' && b <= '~' && b != '"' && b != '\\') {
+        literal.append((char) b);
+      } else {
+        // Three-digit octal escapes cannot consume a following digit in the identifier.
+        literal.append(String.format("\\%03o", b));
+      }
+    }
+    return literal.append('"').toString();
+  }
+
   public List<String> generate(Path filename) throws IOException {
     var reader = new ClassReader(Files.readAllBytes(filename));
     Map<String, List<String>> methods = new TreeMap<>();
@@ -56,15 +76,18 @@ public class NativeMethodsGenerator {
     String className = mangle(reader.getClassName());
     List<String> out = new ArrayList<>();
     out.add("static const JNINativeMethod nativeMethods_" + className + "[] = {");
-    methods.forEach((name, descriptors) -> {
+    for (var entry : methods.entrySet()) {
+      String name = entry.getKey();
+      var descriptors = entry.getValue();
       String symbol = "Java_" + className + "_" + mangle(name);
+      String nameLiteral = jniStringLiteral(name);
       for (String descriptor : descriptors) {
         // Only overloaded native methods use the long name, which excludes the return type.
         String suffix = descriptors.size() == 1 ? "" : "__" + mangle(descriptor.substring(1, descriptor.indexOf(')')));
-        out.add("  { const_cast<char*>(\"" + name + "\"), const_cast<char*>(\"" + descriptor
-            + "\"), reinterpret_cast<void*>(" + symbol + suffix + ") },");
+        out.add("  { const_cast<char*>(" + nameLiteral + "), const_cast<char*>(" + jniStringLiteral(descriptor)
+            + "), reinterpret_cast<void*>(" + symbol + suffix + ") },");
       }
-    });
+    }
     out.add("};");
     return out;
   }

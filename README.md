@@ -181,8 +181,9 @@ Java-only plugins such as GradleRIO can apply
 The task starts with every class in the main JAR and follows references through
 the runtime class path, including method references and signatures. It reads
 bytecode without loading the classes into Gradle. The list contains sorted,
-unique binary names, one per line. Multi-release JARs use the project's target
-Java version by default.
+unique binary names, one per line. For multi-release JARs, the task uses
+`compileJava.options.release` when set and `compileJava.targetCompatibility`
+otherwise. Set `javaVersion` on `generatePreloadList` to override this choice.
 
 Use the task's filters to add library code reached through reflection or skip
 classes whose static initializers should run later.

@@ -7,6 +7,7 @@ import spock.lang.TempDir
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import java.util.jar.Manifest
+import java.util.zip.ZipException
 
 import static org.gradle.testkit.runner.TaskOutcome.SUCCESS
 import static org.gradle.testkit.runner.TaskOutcome.UP_TO_DATE
@@ -36,10 +37,14 @@ class JavaHelpersTest extends Specification {
         id 'application'
       }
       apply plugin: org.wpilib.nativeutils.java.JavaHelpersPlugin
-      dependencies { runtimeOnly project(':driver') }
+      dependencies {
+        runtimeOnly files('robot-config.json')
+        runtimeOnly project(':driver')
+      }
       jar { exclude '**/NotDeployed.class' }
       generatePreloadList { includeAll = true }
     ''')
+    write('robot-config.json', '{}')
     write('driver/build.gradle', "plugins { id 'java' }")
     write('src/main/java/Main.java', '''
       package first.team0000.robot;
@@ -119,6 +124,47 @@ class JavaHelpersTest extends Specification {
                            'vendor.Factory', 'vendor.Input', 'vendor.Reflective', 'vendor.Result']
   }
 
+  def "reports corrupt archives on the runtime classpath"() {
+    when:
+    new PreloadScanner(17).withCloseable { scanner ->
+      scanner.addClassPath([write('broken.jar', 'not a jar')], false)
+    }
+
+    then:
+    thrown(ZipException)
+  }
+
+  def "follows the multi-release implementation selected by compileJava's release"() {
+    given:
+    write('settings.gradle', "rootProject.name = 'robot'\ninclude 'driver'")
+    write('build.gradle', '''
+      plugins {
+        id 'org.wpilib.NativeUtils' apply false
+        id 'java'
+      }
+      apply plugin: org.wpilib.nativeutils.java.JavaHelpersPlugin
+      compileJava.options.release = 11
+      dependencies { implementation project(':driver') }
+    ''')
+    write('driver/build.gradle', '''
+      plugins { id 'java' }
+      sourceSets { java17 }
+      compileJava.options.release = 11
+      compileJava17Java.options.release = 17
+      jar {
+        manifest.attributes 'Multi-Release': 'true'
+        into('META-INF/versions/17') { from sourceSets.java17.output }
+      }
+    ''')
+    write('driver/src/main/java/Driver.java', 'package vendor; public class Driver { Legacy value; } class Legacy {}')
+    write('driver/src/java17/java/Driver.java', 'package vendor; public class Driver { Modern value; } class Modern {}')
+    write('src/main/java/Main.java', 'class Main { vendor.Driver driver; }')
+
+    expect:
+    build('generatePreloadList').task(':generatePreloadList').outcome == SUCCESS
+    new File(projectDir, 'build/preload/classes.txt').readLines() == ['Main', 'vendor.Driver', 'vendor.Legacy']
+  }
+
   def "filters directories and multi-release jars using binary names"() {
     given:
     write('settings.gradle', "rootProject.name = 'filters'")
@@ -128,6 +174,7 @@ class JavaHelpersTest extends Specification {
         id 'cpp'
         id 'org.wpilib.NativeUtils'
       }
+      compileJava.options.release = 11
       generatePreloadList {
         classPath.setFrom(files('classes', 'vendor.jar'))
         includeAll = true
@@ -176,9 +223,11 @@ class JavaHelpersTest extends Specification {
     write('src/main/java/Outer.java', '''
       package org.wpilib.util;
       public class Outer {
+        static class Type\uD801\uDC00 {}
         static class My_JNI {
           native int[] read(int[][] values, String label);
           native boolean read();
+          native void send\uD801\uDC007(Type\uD801\uDC00 value);
           native void write_é();
           void write_é(int i) {}
           static void helper() {}
@@ -198,9 +247,14 @@ class JavaHelpersTest extends Specification {
     table.startsWith('static const JNINativeMethod nativeMethods_org_wpilib_util_Outer_00024My_1JNI[]')
     table.contains('const_cast<char*>("([[ILjava/lang/String;)[I")')
     table.contains('const_cast<char*>("()Z")')
+    // U+10400 is encoded as two three-byte surrogates in JNI modified UTF-8.
+    table.contains('const_cast<char*>("send\\355\\240\\201\\355\\260\\2007")')
+    table.contains('const_cast<char*>("(Lorg/wpilib/util/Outer$Type\\355\\240\\201\\355\\260\\200;)V")')
+    table.contains('const_cast<char*>("write_\\303\\251")')
     !table.contains('helper')
     symbols == ['Java_org_wpilib_util_Outer_00024My_1JNI_read___3_3ILjava_lang_String_2',
                 'Java_org_wpilib_util_Outer_00024My_1JNI_read__',
+                'Java_org_wpilib_util_Outer_00024My_1JNI_send_0d801_0dc007',
                 'Java_org_wpilib_util_Outer_00024My_1JNI_write_1_000e9']
     symbols as Set == (header =~ /Java_\w+/).findAll() as Set
     build('generateNativeMethods').task(':generateNativeMethods').outcome == UP_TO_DATE

@@ -10,11 +10,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.jar.JarFile;
+import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
 import org.objectweb.asm.ClassReader;
@@ -48,7 +50,17 @@ final class PreloadScanner implements Closeable {
         }
       } else if (file.isFile()) {
         // Use the target JVM's view of multi-release JARs, including version-only classes.
-        var jar = new JarFile(file, false, ZipFile.OPEN_READ, version);
+        JarFile jar;
+        try {
+          jar = new JarFile(file, false, ZipFile.OPEN_READ, version);
+        } catch (ZipException e) {
+          // The runtime classpath can contain plain files. Still report broken JARs and ZIPs.
+          String name = file.getName().toLowerCase(Locale.ROOT);
+          if (name.endsWith(".jar") || name.endsWith(".zip")) {
+            throw e;
+          }
+          continue;
+        }
         jars.add(jar);
         jar.versionedStream().forEach(entry ->
             addEntry(entry.getName(), () -> jar.getInputStream(entry), application));
