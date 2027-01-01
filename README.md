@@ -171,6 +171,50 @@ nativeUtils.wpi.addWarningsAsErrors()
 
 ```
 
+## Java helper tasks
+
+For projects using both Java and NativeUtils, `./gradlew generatePreloadList`
+writes `build/preload/classes.txt` for `org.wpilib.util.runtime.ClassPreloader`.
+Java-only plugins such as GradleRIO can apply
+`org.wpilib.nativeutils.java.JavaHelpersPlugin` directly.
+
+The task starts with every class in the main JAR and follows references through
+the runtime class path, including method references and signatures. It reads
+bytecode without loading the classes into Gradle. The list contains sorted,
+unique binary names, one per line. For multi-release JARs, the task uses
+`compileJava.options.release` when set and `compileJava.targetCompatibility`
+otherwise. Set `javaVersion` on `generatePreloadList` to override this choice.
+
+Use the task's filters to add library code reached through reflection or skip
+classes whose static initializers should run later.
+
+```groovy
+generatePreloadList {
+    includeClasses.add('vendor.driver.ReflectiveFactory')
+    includePrefixes.add('vendor.plugins.')
+    excludeClasses.add('vendor.driver.OptionalFeature')
+    excludePrefixes.add('vendor.tools.')
+}
+```
+
+Excluded classes stop traversal. Exact names take precedence over prefixes,
+and inclusions win ties. To list every deployed class, including unreferenced
+library classes, set `includeAll = true` on the task. Filters still apply.
+Generating a list alone does not initialize any classes on the robot.
+
+For JNI registration, register a task for each class with native methods.
+Include the generated file in C++ after its corresponding `javac -h` header.
+
+```groovy
+tasks.register('generateUtilMethods', org.wpilib.nativeutils.java.NativeMethodsGenerationTask) {
+    inputFile = compileJava.destinationDirectory.file('org/wpilib/util/WPIUtilJNI.class')
+    outputFile = layout.buildDirectory.file('generated/jni/WPIUtilJNI.inc')
+}
+```
+
+The generated `nativeMethods_org_wpilib_util_WPIUtilJNI` array contains the
+names, JVM descriptors, and function pointers for `JNIEnv::RegisterNatives`.
+
 ## DS Documentation for Toolchain Builder
 
 ```
