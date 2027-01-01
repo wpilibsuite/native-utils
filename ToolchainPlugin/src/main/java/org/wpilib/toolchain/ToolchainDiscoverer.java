@@ -29,6 +29,7 @@ import org.gradle.util.internal.VersionNumber;
 public abstract class ToolchainDiscoverer implements Named {
 
     private final String name;
+    private final ProviderFactory providers;
     private final CompilerMetaDataProvider<GccMetadata> metadataProvider;
     private Optional<GccMetadata> metadataLazy;
     private final Provider<File> rootDir;
@@ -54,6 +55,7 @@ public abstract class ToolchainDiscoverer implements Named {
             Function<String, String> composer, CompilerMetaDataProviderFactory metaDataProviderFactory,
             ProviderFactory providers) {
         this.name = name;
+        this.providers = providers;
         this.rootDir = rootDir;
         this.composer = composer;
         this.metadataLazy = Optional.empty();
@@ -205,6 +207,14 @@ public abstract class ToolchainDiscoverer implements Named {
     private Optional<GccMetadata> metadata(File file, DiagnosticsVisitor visitor) {
         if (file == null || !file.exists())
             return Optional.empty();
+
+        // Gradle's metadata probe isn't a configuration input. Track GCC's full version
+        // separately so replacing the compiler at the same path invalidates discovery.
+        providers.exec(spec -> {
+            spec.commandLine(file, "-dumpfullversion", "-dumpversion");
+            spec.setIgnoreExitValue(true);
+        }).getStandardOutput().getAsText().get();
+
         SearchResult<GccMetadata> searchresult = metadataProvider.getCompilerMetaData(new ArrayList<File>(),
                 compilerSpec -> {
                     compilerSpec.executable(file);

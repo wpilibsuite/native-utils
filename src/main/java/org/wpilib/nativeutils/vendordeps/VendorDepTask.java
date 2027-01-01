@@ -3,11 +3,10 @@ package org.wpilib.nativeutils.vendordeps;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.concurrent.ExecutionException;
 
 import org.gradle.api.DefaultTask;
@@ -19,7 +18,7 @@ import org.gradle.api.tasks.options.Option;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
-import de.undercouch.gradle.tasks.download.DownloadAction;
+import de.undercouch.gradle.tasks.download.DownloadExtension;
 import org.wpilib.nativeutils.vendordeps.WPIVendorDepsExtension.JsonDependency;
 
 /**
@@ -28,32 +27,14 @@ import org.wpilib.nativeutils.vendordeps.WPIVendorDepsExtension.JsonDependency;
 public class VendorDepTask extends DefaultTask {
     private String url;
     private boolean update;
-    private final DownloadAction downloadAction = new DownloadAction(getProject(), this);
+    private final DownloadExtension downloads = new DownloadExtension(this);
     private final Provider<Directory> localCache = getProject().getExtensions()
             .getByType(WPIVendorDepsExtension.class).getWpilibHome().dir("vendordeps");
     private final File destination;
-    private final Provider<Map<File, DownloadAction>> updates;
 
     public VendorDepTask() {
         Object folder = getProject().findProperty(WPIVendorDepsExtension.NATIVEUTILS_VENDOR_FOLDER_PROPERTY);
         destination = getProject().file(folder != null ? folder : WPIVendorDepsExtension.DEFAULT_VENDORDEPS_FOLDER_NAME);
-
-        // Each DownloadAction accumulates its sources. Prepare one per file, tracking
-        // directory membership while reading the actual URLs only when executing.
-        var project = getProject();
-        updates = project.provider(() -> {
-            Map<File, DownloadAction> actions = new LinkedHashMap<>();
-            if (update) {
-                File[] files = destination.listFiles();
-                if (files == null) {
-                    return null;
-                }
-                for (File file : files) {
-                    actions.put(file, new DownloadAction(project, this));
-                }
-            }
-            return actions;
-        });
     }
 
     @Option(option = "url", description = "The vendordep JSON URL or path")
@@ -76,17 +57,17 @@ public class VendorDepTask extends DefaultTask {
     public void install() throws IOException, InterruptedException, ExecutionException {
         if (update) {
           Gson gson = new GsonBuilder().create();
-          var vendordeps = updates.getOrNull();
+          // Prerequisite tasks may have populated this directory since configuration.
+          File[] vendordeps = destination.listFiles();
           if (vendordeps != null) {
-            for (var entry : vendordeps.entrySet()) {
-              File vendordep = entry.getKey();
+            for (File vendordep : vendordeps) {
               getLogger().info("Remotely fetching " + vendordep.toString());
               String jsonUrl;
               try (BufferedReader reader = Files.newBufferedReader(vendordep.toPath())) {
                 jsonUrl = gson.fromJson(reader, JsonDependency.class).jsonUrl;
               }
               if (jsonUrl != null) {
-                downloadRemote(entry.getValue(), jsonUrl, vendordep);
+                downloadRemote(jsonUrl, vendordep);
               } else {
                 getLogger().warn("Couldn't get jsonUrl for " + vendordep);
               }
@@ -103,7 +84,7 @@ public class VendorDepTask extends DefaultTask {
               copyLocal(filename, dest);
           } else {
               getLogger().info("Remotely fetching " + filename);
-              downloadRemote(downloadAction, url, dest.toFile());
+              downloadRemote(url, dest.toFile());
           }
 
           var destString = dest.toString();
@@ -188,17 +169,19 @@ public class VendorDepTask extends DefaultTask {
 
     /**
      * Download a vendor JSON file from a URL
-     * @param downloadAction the task-scoped download for this file
      * @param url the source URL
      * @param dest the destination file
      * @throws ExecutionException if completed exceptionally
      * @throws InterruptedException if cancelled
-     * @throws IOException if the download fails
      */
-    private static void downloadRemote(DownloadAction downloadAction, String url, File dest)
-            throws IOException, InterruptedException, ExecutionException {
-        downloadAction.src(url);
-        downloadAction.dest(dest);
-        downloadAction.execute().get();
+    private void downloadRemote(String url, File dest) throws InterruptedException, ExecutionException {
+        downloads.runAsync(download -> {
+            try {
+                download.src(url);
+            } catch (MalformedURLException e) {
+                throw new IllegalArgumentException("Invalid vendor JSON URL for " + dest, e);
+            }
+            download.dest(dest);
+        }).get();
     }
 }

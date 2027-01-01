@@ -70,6 +70,42 @@ class ConfigurationCacheTest extends Specification {
     sources.every { new File(destination, it.name).text == it.text }
   }
 
+  def "vendor updates see files created by a prerequisite task"() {
+    given:
+    new File(projectDir, 'settings.gradle').text = "rootProject.name = 'sample'"
+    new File(projectDir, 'build.gradle').text = '''
+      plugins { id 'org.wpilib.NativeUtils' apply false }
+      apply plugin: org.wpilib.nativeutils.vendordeps.WPIVendorDepsPlugin
+      tasks.register('seed', Copy) {
+        from 'seed'
+        into 'vendordeps'
+      }
+      tasks.named('vendordep') { dependsOn 'seed' }
+    '''
+    def seed = new File(projectDir, 'seed')
+    seed.mkdirs()
+    def source = new File(projectDir, 'Example.json')
+    def url = source.toURI().toString()
+    source.text = JsonOutput.toJson([jsonUrl: url, version: '2'])
+    new File(seed, 'One.json').text = JsonOutput.toJson([jsonUrl: url, version: '1'])
+    def runner = GradleRunner.create().withProjectDir(projectDir).withPluginClasspath()
+        .withArguments('vendordep', '--update', '--configuration-cache', '--configuration-cache-problems=fail')
+
+    when:
+    runner.build()
+
+    then:
+    new File(projectDir, 'vendordeps/One.json').text == source.text
+
+    when:
+    new File(seed, 'Two.json').text = JsonOutput.toJson([jsonUrl: url, version: '1'])
+    def result = runner.build()
+
+    then:
+    result.output.contains('Configuration cache entry reused')
+    new File(projectDir, 'vendordeps/Two.json').text == source.text
+  }
+
   def "installer graph is cacheable without installing a toolchain"() {
     given:
     new File(projectDir, 'settings.gradle').text = "rootProject.name = 'sample'"
